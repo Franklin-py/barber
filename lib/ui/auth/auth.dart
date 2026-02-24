@@ -74,6 +74,7 @@ class AuthService {
   Future<String?> registrarUsuario({
     required String email,
     required String password,
+    required String cedula,
     required String nombre,
     required String telefono,
   }) async {
@@ -89,7 +90,8 @@ class AuthService {
           'nombre_completo': nombre,
           'email': email,
           'telefono': telefono,
-          'rol': 'cliente',
+          'rol_id': 'cliente',
+          'cedula': cedula,
         });
         return null;
       }
@@ -105,7 +107,9 @@ class AuthService {
   static String? valCorreo(String? v) =>
       (v == null || !v.contains('@')) ? 'Email inválido' : null;
   static String? valnumero(String? v) =>
-      (v?.length != 10) ? 'Debe tener 10 dígitos' : null;
+      (v?.length != 7) ? 'Debe tener 7 dígitos' : null;
   static String? validarPassword(String? v) =>
       (v != null && v.length < 6) ? 'Mínimo 6 caracteres' : null;
+  static String? valCedula(String? v) =>
+      (v == null || v.isEmpty) ? 'Campo obligatorio' : null;
 }

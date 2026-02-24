@@ -11,11 +11,14 @@ class Registro extends StatefulWidget {
 }
 
 class _RegistroState extends State<Registro> {
+  String tipoCedula = 'V';
+  String codigoTelefono = '0412';
   final _formKey = GlobalKey<FormState>();
   final _nombreController = TextEditingController();
   final _emailController = TextEditingController();
   final _passController = TextEditingController();
   final _telefonoController = TextEditingController();
+  final _cedulaController = TextEditingController();
 
   @override
   Widget build(BuildContext context) {
@@ -96,43 +99,186 @@ class _RegistroState extends State<Registro> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                //TELEFONO
-                SizedBox(
-                  width: size.width * 0.8,
-                  child: TextFormField(
-                    validator: (value) => AuthService.valnumero(value),
 
-                    keyboardType: TextInputType.phone,
-                    style: TextStyle(color: Colors.white),
-                    decoration: InputDecoration(
-                      prefixIcon: Icon(Icons.phone, color: Colors.grey[700]),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(
-                          color: Colors.grey[700]!,
-                          width: 2,
+                //TELEFONO
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // COMBOBOX para el código de operadora
+                    SizedBox(
+                      width:
+                          100, // Un poco más ancho que el de cédula para que quepan los 4 dígitos
+                      child: DropdownButtonFormField<String>(
+                        value: codigoTelefono,
+                        dropdownColor: Colors.grey[900],
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
                         ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(
-                          color: const Color.fromARGB(255, 247, 142, 4),
-                          width: 2,
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: Colors.grey[900],
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(
+                              color: Colors.grey[700]!,
+                              width: 2,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: Color.fromARGB(255, 247, 142, 4),
+                              width: 2,
+                            ),
+                          ),
                         ),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[900],
-                      labelText: 'Numero de teléfono',
-                      labelStyle: TextStyle(
-                        color: Color.fromARGB(255, 61, 61, 61),
-                        fontWeight: FontWeight.w700,
+                        items: ['0412', '0414', '0424', '0416', '0426'].map((
+                          String value,
+                        ) {
+                          return DropdownMenuItem<String>(
+                            value: value,
+                            child: Text(value),
+                          );
+                        }).toList(),
+                        onChanged: (String? newValue) {
+                          setState(() {
+                            codigoTelefono = newValue!;
+                          });
+                        },
                       ),
                     ),
-                    onChanged: (value) => (),
-                  ),
+                    const SizedBox(width: 10),
+
+                    // TEXTFORMFIELD para el resto del número
+                    Expanded(
+                      child: TextFormField(
+                        controller: _telefonoController,
+                        keyboardType: TextInputType.phone,
+                        maxLength:
+                            7, // El resto del número suelen ser 7 dígitos
+                        style: const TextStyle(color: Colors.white),
+                        decoration: InputDecoration(
+                          counterText: "", // Oculta el contador de caracteres
+                          prefixIcon: Icon(
+                            Icons.phone_android,
+                            color: Colors.grey[700],
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(
+                              color: Colors.grey[700]!,
+                              width: 2,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: Color.fromARGB(255, 247, 142, 4),
+                              width: 2,
+                            ),
+                          ),
+                          filled: true,
+                          fillColor: Colors.grey[900],
+                          labelText: 'Teléfono',
+                          labelStyle: const TextStyle(
+                            color: Color.fromARGB(255, 61, 61, 61),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        validator: (value) => AuthService.valnumero(value),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 20),
-
+                Row(
+                  crossAxisAlignment:
+                      CrossAxisAlignment.start, // Alinea el error si aparece
+                  children: [
+                    // COMBOBOX (Dropdown) para el tipo de cédula
+                    SizedBox(
+                      width: 80, // Ancho pequeño para el selector
+                      child: DropdownButtonFormField<String>(
+                        value: tipoCedula,
+                        dropdownColor: Colors.grey[900],
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: Colors.grey[900],
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(
+                              color: Colors.grey[700]!,
+                              width: 2,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: Color.fromARGB(255, 247, 142, 4),
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                        items: ['V', 'E'].map((String value) {
+                          return DropdownMenuItem<String>(
+                            value: value,
+                            child: Text(value),
+                          );
+                        }).toList(),
+                        onChanged: (String? newValue) {
+                          setState(() {
+                            tipoCedula = newValue!;
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(
+                      width: 10,
+                    ), // Espacio entre el combo y el texto
+                    // TU TEXTFORMFIELD DE CÉDULA (Expandido para ocupar el resto)
+                    Expanded(
+                      child: TextFormField(
+                        controller: _cedulaController,
+                        validator: (value) => AuthService.valCedula(value),
+                        keyboardType: TextInputType.number,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: InputDecoration(
+                          prefixIcon: Icon(
+                            Icons.badge_outlined,
+                            color: Colors.grey[700],
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(
+                              color: Colors.grey[700]!,
+                              width: 2,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: Color.fromARGB(255, 247, 142, 4),
+                              width: 2,
+                            ),
+                          ),
+                          filled: true,
+                          fillColor: Colors.grey[900],
+                          labelText: 'Cédula de identidad',
+                          labelStyle: const TextStyle(
+                            color: Color.fromARGB(255, 61, 61, 61),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20), // Espaciado entre campos
                 //email
                 SizedBox(
                   width: size.width * 0.8,
@@ -273,6 +419,7 @@ class _RegistroState extends State<Registro> {
                           password: _passController.text.trim(),
                           nombre: _nombreController.text.trim(),
                           telefono: _telefonoController.text.trim(),
+                          cedula: _cedulaController.text.trim(),
                         );
 
                         if (error == null) {
