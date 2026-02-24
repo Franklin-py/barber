@@ -6,6 +6,17 @@ class AuthService {
   final _supabase = Supabase.instance.client;
   final LocalAuthentication _localAuth = LocalAuthentication();
 
+  static Future<User?> signUp({
+    required String email,
+    required String password,
+  }) async {
+    final AuthResponse res = await Supabase.instance.client.auth.signUp(
+      email: email,
+      password: password,
+    );
+    return res.user; // Retorna el usuario creado
+  }
+
   // --- INICIO DE SESIÓN ---
   Future<String?> iniciarSesion({
     required String email,
