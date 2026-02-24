@@ -1,7 +1,12 @@
+import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:local_auth/local_auth.dart';
 
 class AuthService {
   final _supabase = Supabase.instance.client;
+  final LocalAuthentication _localAuth = LocalAuthentication();
+
+  // --- INICIO DE SESIÓN ---
   Future<String?> iniciarSesion({
     required String email,
     required String password,
@@ -11,10 +16,7 @@ class AuthService {
         email: email,
         password: password,
       );
-
-      if (response.user != null) {
-        return null;
-      }
+      if (response.user != null) return null;
       return "Error desconocido";
     } on AuthException catch (e) {
       return e.message;
@@ -23,6 +25,52 @@ class AuthService {
     }
   }
 
+  Future<String?> actualizarNuevaPassword(String nuevaPassword) async {
+    try {
+      await _supabase.auth.updateUser(UserAttributes(password: nuevaPassword));
+      return null; // Éxito al actualizar
+    } on AuthException catch (e) {
+      return e.message;
+    } catch (e) {
+      return "Error al actualizar la contraseña";
+    }
+  }
+
+  Future<bool> autenticarConBiometria() async {
+    try {
+      // Verificar si el hardware está listo
+      final bool puedeCheckear =
+          await _localAuth.canCheckBiometrics ||
+          await _localAuth.isDeviceSupported();
+
+      if (!puedeCheckear) return false;
+
+      // Autenticación simple (Android gestionará los diálogos por defecto)
+      return await _localAuth.authenticate(
+        localizedReason: 'Identifícate para entrar a CJ Barbershop',
+        // Si 'options' te da error, lo quitamos.
+        // local_auth usará los valores por defecto que son seguros.
+      );
+    } catch (e) {
+      debugPrint("Error en biometría: $e");
+      return false;
+    }
+  }
+
+  // --- ACTUALIZAR PASSWORD ---
+  Future<void> recuperarPassword(String email) async {
+    try {
+      await _supabase.auth.resetPasswordForEmail(
+        email,
+        // Esta dirección debe ser EXACTAMENTE igual a la que pusiste en Supabase
+        redirectTo: 'io.supabase.barber://reset-callback/',
+      );
+    } catch (e) {
+      debugPrint("Error recovery: $e");
+    }
+  }
+
+  // --- REGISTRO DE USUARIO ---
   Future<String?> registrarUsuario({
     required String email,
     required String password,
@@ -36,17 +84,13 @@ class AuthService {
       );
 
       if (response.user != null) {
-        await _supabase
-            .from('usuarios')
-            .insert({
-              'id': response.user!.id,
-              'nombre_completo': nombre,
-              'email': email,
-              'telefono': telefono,
-              'rol': 'cliente',
-            })
-            .eq('id', response.user!.id);
-
+        await _supabase.from('usuarios').insert({
+          'id': response.user!.id,
+          'nombre_completo': nombre,
+          'email': email,
+          'telefono': telefono,
+          'rol': 'cliente',
+        });
         return null;
       }
     } catch (e) {
@@ -55,44 +99,13 @@ class AuthService {
     return 'Error';
   }
 
-  static String? valNombre(String? value) {
-    if (value == null || value.isEmpty) {
-      return 'El nombre es obligatorio';
-    }
-    if (value.length < 3) {
-      return 'El nombre debe tener al menos 3 caracteres';
-    }
-    return null;
-  }
-
-  static String? valCorreo(String? value) {
-    if (value == null || value.isEmpty) {
-      return 'El correo electronico es obligatorio';
-    }
-    final emailRegex = RegExp(r'^[^@]+@[^@]+\.[^@]+');
-    if (!emailRegex.hasMatch(value)) {
-      return 'Ingrese un correo electronico valido';
-    }
-    return null;
-  }
-
-  static String? valnumero(String? value) {
-    if (value == null || value.isEmpty) {
-      return 'El numero de telefono es obligatorio';
-    }
-    if (value.length != 10) {
-      return 'El numero de telefono debe tener 10 digitos';
-    }
-    return null;
-  }
-
-  static String? validarPassword(String? value) {
-    if (value == null || value.isEmpty) {
-      return 'La contraseña es obligatoria';
-    }
-    if (value.length < 6) {
-      return 'Usa al menos 6 caracteres';
-    }
-    return null;
-  }
+  // --- VALIDADORES ESTÁTICOS ---
+  static String? valNombre(String? v) =>
+      (v == null || v.isEmpty) ? 'Campo obligatorio' : null;
+  static String? valCorreo(String? v) =>
+      (v == null || !v.contains('@')) ? 'Email inválido' : null;
+  static String? valnumero(String? v) =>
+      (v?.length != 10) ? 'Debe tener 10 dígitos' : null;
+  static String? validarPassword(String? v) =>
+      (v != null && v.length < 6) ? 'Mínimo 6 caracteres' : null;
 }
