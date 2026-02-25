@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:barber_shop/ui/auth/auth.dart';
+import 'package:barber_shop/logic/login_logic.dart';
 
 class Login extends StatefulWidget {
   const Login({super.key});
@@ -10,22 +10,173 @@ class Login extends StatefulWidget {
 }
 
 class _LoginState extends State<Login> {
-  // Instancia de nuestro servicio de lógica
-  final AuthService _authService = AuthService();
+  // La UI solo conoce la lógica a través de esta instancia
+  final _logic = LoginLogic();
 
-  // Controladores de texto
   final _emailController = TextEditingController();
   final _passController = TextEditingController();
-
   bool _cargando = false;
 
   @override
   void dispose() {
-    // Es vital liberar los controladores para evitar fugas de memoria
     _emailController.dispose();
     _passController.dispose();
     super.dispose();
   }
+
+  // ── Handlers de UI ────────────────────────────────────────────────────────
+
+  Future<void> _onLoginPressed() async {
+    if (_emailController.text.isEmpty || _passController.text.isEmpty) {
+      _mostrarSnack('Por favor, completa todos los campos');
+      return;
+    }
+
+    setState(() => _cargando = true);
+
+    final resultado = await _logic.iniciarSesion(
+      email: _emailController.text.trim(),
+      password: _passController.text,
+    );
+
+    if (!mounted) return;
+    setState(() => _cargando = false);
+
+    if (resultado.tuvoError) {
+      _mostrarSnack(resultado.error!, esError: true);
+      return;
+    }
+
+    await _navegarSegunResultado(resultado);
+  }
+
+  Future<void> _onBiometriaPressed() async {
+    final resultado = await _logic.iniciarSesionBiometrica();
+
+    if (!mounted) return;
+
+    if (resultado.cancelado) return;
+
+    if (resultado.tuvoError) {
+      _mostrarSnack(resultado.error!, esError: true);
+      return;
+    }
+
+    await _navegarSegunResultado(resultado);
+  }
+
+  void _onRecuperarPasswordPressed() {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      _mostrarSnack('Escribe tu correo para recuperarlo');
+      return;
+    }
+    _logic.recuperarPassword(email);
+    _mostrarSnack('Se ha enviado un correo de recuperación');
+  }
+
+  // ── Navegación ────────────────────────────────────────────────────────────
+
+  Future<void> _navegarSegunResultado(LoginResult resultado) async {
+    final ruta = _logic.rutaParaRol(resultado.rol!);
+
+    if (ruta == null) {
+      // admin_barbero: mostrar diálogo de selección de modo
+      await _mostrarDialogoModo();
+    } else {
+      Navigator.pushReplacementNamed(context, ruta);
+    }
+  }
+
+  Future<void> _mostrarDialogoModo() async {
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.grey[900],
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: Colors.orange.withOpacity(0.4),
+              width: 1.5,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withOpacity(0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.person, color: Colors.orange, size: 36),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                '¿CÓMO DESEAS\nENTRAR?',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.5,
+                  height: 1.3,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Tienes acceso como Administrador\ny como Barbero',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.5),
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 28),
+              _BotonModo(
+                icono: Icons.admin_panel_settings_rounded,
+                titulo: 'Administrador',
+                subtitulo: 'Gestionar servicios, usuarios y estadísticas',
+                color: Colors.orange,
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.pushReplacementNamed(context, 'Admin');
+                },
+              ),
+              const SizedBox(height: 12),
+              _BotonModo(
+                icono: Icons.content_cut,
+                titulo: 'Barbero',
+                subtitulo: 'Ver y gestionar mis citas del día',
+                color: Colors.greenAccent,
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.pushReplacementNamed(context, 'Barbero');
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Helpers de UI ─────────────────────────────────────────────────────────
+
+  void _mostrarSnack(String mensaje, {bool esError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(mensaje),
+        backgroundColor: esError ? Colors.red : null,
+      ),
+    );
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +190,6 @@ class _LoginState extends State<Login> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // Logo con Hero
               const Hero(
                 tag: 'logo_cj',
                 child: Image(
@@ -47,9 +197,7 @@ class _LoginState extends State<Login> {
                   height: 150,
                 ),
               ),
-
               const SizedBox(height: 30),
-
               const Text(
                 'BIENVENIDO',
                 style: TextStyle(
@@ -60,37 +208,13 @@ class _LoginState extends State<Login> {
                 ),
               ),
               const SizedBox(height: 20),
-
-              // Campo de Email
-              _crearInputEmail(size),
-
+              _InputEmail(size: size, controller: _emailController),
               const SizedBox(height: 20),
-
-              // Campo de Contraseña
-              _crearInputPassword(size),
-
-              // Botón "¿Olvidaste tu contraseña?"
+              _InputPassword(size: size, controller: _passController),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  onPressed: () {
-                    if (_emailController.text.isNotEmpty) {
-                      _authService.recuperarPassword(_emailController.text);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Se ha enviado un correo de recuperación',
-                          ),
-                        ),
-                      );
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Escribe tu correo para recuperarlo'),
-                        ),
-                      );
-                    }
-                  },
+                  onPressed: _onRecuperarPasswordPressed,
                   child: const Text(
                     '¿Olvidaste tu contraseña?',
                     style: TextStyle(
@@ -100,13 +224,12 @@ class _LoginState extends State<Login> {
                   ),
                 ),
               ),
-
               const SizedBox(height: 20),
-
-              // Botón de Login principal
-              _crearBotonLogin(size),
-
-              // Fila de Registro
+              _BotonLogin(
+                size: size,
+                cargando: _cargando,
+                onPressed: _onLoginPressed,
+              ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -129,19 +252,11 @@ class _LoginState extends State<Login> {
                   ),
                 ],
               ),
-
               const SizedBox(height: 20),
-
-              // Botón de Huella Biométrica
               IconButton(
                 icon: const Icon(Icons.fingerprint, size: 50),
                 color: const Color.fromARGB(255, 247, 142, 4),
-                onPressed: () async {
-                  bool exito = await _authService.autenticarConBiometria();
-                  if (exito && mounted) {
-                    Navigator.pushReplacementNamed(context, 'Cliente');
-                  }
-                },
+                onPressed: _onBiometriaPressed,
               ),
             ],
           ),
@@ -149,72 +264,68 @@ class _LoginState extends State<Login> {
       ),
     );
   }
+}
 
-  // --- WIDGETS DE APOYO PARA LIMPIAR EL CÓDIGO ---
+// ─────────────────────────────────────────────────────────────────────────────
+// WIDGETS PRIVADOS DE UI
+// ─────────────────────────────────────────────────────────────────────────────
 
-  Widget _crearInputEmail(Size size) {
+class _InputEmail extends StatelessWidget {
+  final Size size;
+  final TextEditingController controller;
+  const _InputEmail({required this.size, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
     return SizedBox(
       width: size.width * 0.8,
       child: TextField(
-        controller: _emailController,
+        controller: controller,
         keyboardType: TextInputType.emailAddress,
         style: const TextStyle(color: Colors.white),
-        decoration: InputDecoration(
-          prefixIcon: Icon(Icons.email, color: Colors.grey[700]),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: Colors.grey[700]!, width: 2),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(
-              color: Color.fromARGB(255, 247, 142, 4),
-              width: 2,
-            ),
-          ),
-          filled: true,
-          fillColor: Colors.grey[900],
-          labelText: 'Correo electrónico',
-          labelStyle: const TextStyle(
-            color: Color.fromARGB(255, 120, 120, 120),
-          ),
+        decoration: _inputDecoration(
+          label: 'Correo electrónico',
+          icono: Icons.email,
         ),
       ),
     );
   }
+}
 
-  Widget _crearInputPassword(Size size) {
+class _InputPassword extends StatelessWidget {
+  final Size size;
+  final TextEditingController controller;
+  const _InputPassword({required this.size, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
     return SizedBox(
       width: size.width * 0.8,
       child: TextField(
-        controller: _passController,
+        controller: controller,
         obscureText: true,
         style: const TextStyle(color: Colors.white),
-        decoration: InputDecoration(
-          prefixIcon: Icon(Icons.security_outlined, color: Colors.grey[700]),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: Colors.grey[700]!, width: 2),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(
-              color: Color.fromARGB(255, 247, 142, 4),
-              width: 2,
-            ),
-          ),
-          filled: true,
-          fillColor: Colors.grey[900],
-          labelText: 'Contraseña',
-          labelStyle: const TextStyle(
-            color: Color.fromARGB(255, 120, 120, 120),
-          ),
+        decoration: _inputDecoration(
+          label: 'Contraseña',
+          icono: Icons.security_outlined,
         ),
       ),
     );
   }
+}
 
-  Widget _crearBotonLogin(Size size) {
+class _BotonLogin extends StatelessWidget {
+  final Size size;
+  final bool cargando;
+  final VoidCallback onPressed;
+  const _BotonLogin({
+    required this.size,
+    required this.cargando,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return SizedBox(
       width: size.width * 0.8,
       height: 50,
@@ -225,8 +336,8 @@ class _LoginState extends State<Login> {
             borderRadius: BorderRadius.circular(10),
           ),
         ),
-        onPressed: _cargando ? null : _ejecutarLogin,
-        child: _cargando
+        onPressed: cargando ? null : onPressed,
+        child: cargando
             ? const CircularProgressIndicator(color: Colors.white)
             : const Text(
                 'Login',
@@ -239,31 +350,98 @@ class _LoginState extends State<Login> {
       ),
     );
   }
+}
 
-  void _ejecutarLogin() async {
-    if (_emailController.text.isEmpty || _passController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor, completa todos los campos')),
-      );
-      return;
-    }
+class _BotonModo extends StatelessWidget {
+  final IconData icono;
+  final String titulo;
+  final String subtitulo;
+  final Color color;
+  final VoidCallback onTap;
 
-    setState(() => _cargando = true);
+  const _BotonModo({
+    required this.icono,
+    required this.titulo,
+    required this.subtitulo,
+    required this.color,
+    required this.onTap,
+  });
 
-    final error = await _authService.iniciarSesion(
-      email: _emailController.text,
-      password: _passController.text,
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withOpacity(0.5), width: 1.5),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icono, color: color, size: 26),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    titulo,
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitulo,
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.5),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.arrow_forward_ios, color: color, size: 16),
+          ],
+        ),
+      ),
     );
-
-    if (error == null) {
-      if (mounted) Navigator.pushReplacementNamed(context, 'Cliente');
-    } else {
-      setState(() => _cargando = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error), backgroundColor: Colors.red),
-        );
-      }
-    }
   }
+}
+
+// ── Helper de decoración compartido ──────────────────────────────────────────
+
+InputDecoration _inputDecoration({
+  required String label,
+  required IconData icono,
+}) {
+  return InputDecoration(
+    prefixIcon: Icon(icono, color: Colors.grey[700]),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: Colors.grey[700]!, width: 2),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(
+        color: Color.fromARGB(255, 247, 142, 4),
+        width: 2,
+      ),
+    ),
+    filled: true,
+    fillColor: Colors.grey[900],
+    labelText: label,
+    labelStyle: const TextStyle(color: Color.fromARGB(255, 120, 120, 120)),
+  );
 }

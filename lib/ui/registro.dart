@@ -414,12 +414,21 @@ class _RegistroState extends State<Registro> {
                       if (_formKey.currentState!.validate()) {
                         final authService = AuthService();
 
+                        // 1. Unimos el código de área con el número de teléfono
+                        String telefonoCompleto =
+                            '$codigoTelefono${_telefonoController.text.trim()}';
+
+                        // 2. Unimos el tipo de cédula (V/E) con el número de cédula
+                        String cedulaCompleta =
+                            '$tipoCedula${_cedulaController.text.trim()}';
+
+                        // 3. Enviamos los datos completos al servicio
                         String? error = await authService.registrarUsuario(
                           email: _emailController.text.trim(),
                           password: _passController.text.trim(),
                           nombre: _nombreController.text.trim(),
-                          telefono: _telefonoController.text.trim(),
-                          cedula: _cedulaController.text.trim(),
+                          telefono: telefonoCompleto, // ✅ Dato corregido
+                          cedula: cedulaCompleta, // ✅ Dato corregido
                         );
 
                         if (error == null) {

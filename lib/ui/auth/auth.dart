@@ -6,18 +6,8 @@ class AuthService {
   final _supabase = Supabase.instance.client;
   final LocalAuthentication _localAuth = LocalAuthentication();
 
-  static Future<User?> signUp({
-    required String email,
-    required String password,
-  }) async {
-    final AuthResponse res = await Supabase.instance.client.auth.signUp(
-      email: email,
-      password: password,
-    );
-    return res.user; // Retorna el usuario creado
-  }
+  // ── LOGIN ─────────────────────────────────────────────────────────────────
 
-  // --- INICIO DE SESIÓN ---
   Future<String?> iniciarSesion({
     required String email,
     required String password,
@@ -28,91 +18,117 @@ class AuthService {
         password: password,
       );
       if (response.user != null) return null;
-      return "Error desconocido";
+      return 'Error desconocido';
     } on AuthException catch (e) {
       return e.message;
     } catch (e) {
-      return "Ocurrió un error inesperado";
+      return 'Ocurrió un error inesperado';
+    }
+  }
+
+  // ── REGISTRO ──────────────────────────────────────────────────────────────
+
+  /// Registra un usuario nuevo:
+  /// 1. Crea la cuenta en auth
+  /// 2. Obtiene el UUID del rol 'cliente' desde la tabla roles
+  /// 3. Inserta en usuarios con rol_id correcto
+  /// 4. Crea automáticamente el registro en clientes
+  Future<String?> registrarUsuario({
+    required String email,
+    required String password,
+    required String nombre,
+    required String telefono,
+    required String cedula,
+  }) async {
+    try {
+      // 1. Crear cuenta en auth
+      final response = await _supabase.auth.signUp(
+        email: email,
+        password: password,
+      );
+
+      if (response.user == null) return 'Error al crear la cuenta';
+
+      final userId = response.user!.id;
+
+      // 2. Obtener UUID del rol 'cliente'
+      final rolData = await _supabase
+          .from('roles')
+          .select('id')
+          .eq('nombre', 'cliente')
+          .maybeSingle();
+
+      if (rolData == null)
+        return 'Error: rol cliente no encontrado en la base de datos';
+
+      final rolClienteId = rolData['id'];
+
+      // 3. Insertar en usuarios con rol_id UUID
+      await _supabase.from('usuarios').insert({
+        'id': userId,
+        'nombre_completo': nombre,
+        'email': email,
+        'telefono': telefono,
+        'cedula': cedula,
+        'rol_id': rolClienteId,
+      });
+
+      // 4. Crear registro en tabla clientes automáticamente
+      await _supabase.from('clientes').insert({'usuario_id': userId});
+
+      return null; // éxito
+    } on AuthException catch (e) {
+      return 'Autenticación: ${e.message}';
+    } on PostgrestException catch (e) {
+      return 'Base de datos: ${e.message}';
+    } catch (e) {
+      return 'Error inesperado: $e';
+    }
+  }
+
+  // ── RECUPERAR / CAMBIAR CONTRASEÑA ────────────────────────────────────────
+
+  Future<void> recuperarPassword(String email) async {
+    try {
+      await _supabase.auth.resetPasswordForEmail(
+        email,
+        redirectTo: 'io.supabase.barber://reset-callback/',
+      );
+    } catch (e) {
+      debugPrint('Error recovery: $e');
     }
   }
 
   Future<String?> actualizarNuevaPassword(String nuevaPassword) async {
     try {
       await _supabase.auth.updateUser(UserAttributes(password: nuevaPassword));
-      return null; // Éxito al actualizar
+      return null;
     } on AuthException catch (e) {
       return e.message;
     } catch (e) {
-      return "Error al actualizar la contraseña";
+      return 'Error al actualizar la contraseña';
     }
   }
 
+  // ── BIOMETRÍA ─────────────────────────────────────────────────────────────
+
   Future<bool> autenticarConBiometria() async {
     try {
-      // Verificar si el hardware está listo
       final bool puedeCheckear =
           await _localAuth.canCheckBiometrics ||
           await _localAuth.isDeviceSupported();
-
       if (!puedeCheckear) return false;
-
-      // Autenticación simple (Android gestionará los diálogos por defecto)
       return await _localAuth.authenticate(
         localizedReason: 'Identifícate para entrar a CJ Barbershop',
-        // Si 'options' te da error, lo quitamos.
-        // local_auth usará los valores por defecto que son seguros.
       );
     } catch (e) {
-      debugPrint("Error en biometría: $e");
+      debugPrint('Error en biometría: $e');
       return false;
     }
   }
 
-  // --- ACTUALIZAR PASSWORD ---
-  Future<void> recuperarPassword(String email) async {
-    try {
-      await _supabase.auth.resetPasswordForEmail(
-        email,
-        // Esta dirección debe ser EXACTAMENTE igual a la que pusiste en Supabase
-        redirectTo: 'io.supabase.barber://reset-callback/',
-      );
-    } catch (e) {
-      debugPrint("Error recovery: $e");
-    }
-  }
+  // ── VALIDADORES ───────────────────────────────────────────────────────────
 
-  // --- REGISTRO DE USUARIO ---
-  Future<String?> registrarUsuario({
-    required String email,
-    required String password,
-    required String cedula,
-    required String nombre,
-    required String telefono,
-  }) async {
-    try {
-      final response = await _supabase.auth.signUp(
-        email: email,
-        password: password,
-      );
-
-      if (response.user != null) {
-        await _supabase.from('usuarios').insert({
-          'id': response.user!.id,
-          'nombre_completo': nombre,
-          'email': email,
-          'telefono': telefono,
-          'rol_id': 'cliente',
-          'cedula': cedula,
-        });
-        return null;
-      }
-    } catch (e) {
-      return e.toString();
-    }
-    return 'Error';
-  }
-
-  // --- VALIDADORES ESTÁTICOS ---
   static String? valNombre(String? v) =>
       (v == null || v.isEmpty) ? 'Campo obligatorio' : null;
   static String? valCorreo(String? v) =>

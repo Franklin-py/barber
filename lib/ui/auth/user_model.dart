@@ -1,15 +1,26 @@
 class UserModel {
-  final String id;
+  final String? id;
   final String nombre;
   final String email;
+  final String cedula;
+  final String telefono;
 
-  UserModel({required this.id, required this.nombre, required this.email});
+  UserModel({
+    this.id,
+    required this.nombre,
+    required this.email,
+    required this.cedula,
+    required this.telefono,
+  });
 
-  factory UserModel.fromMap(Map<String, dynamic> map, String email) {
-    return UserModel(
-      id: map['id'] ?? '',
-      nombre: map['nombre'] ?? 'Usuario',
-      email: email,
-    );
+  // Convierte el modelo a un mapa para enviarlo a Supabase
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'nombre': nombre,
+      'email': email,
+      'cedula': cedula,
+      'telefono': telefono,
+    };
   }
 }

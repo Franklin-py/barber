@@ -1,3 +1,5 @@
+import 'package:barber_shop/ui/screens/admin.dart';
+import 'package:barber_shop/ui/screens/barbero.dart';
 import 'package:barber_shop/ui/screens/cliente.dart';
 import 'package:barber_shop/ui/screens/nueva_password_screen.dart';
 import 'package:flutter/material.dart';
@@ -81,6 +83,10 @@ class _MyAppState extends State<MyApp> {
             return MaterialPageRoute(
               builder: (_) => const NuevaPasswordScreen(),
             );
+          case 'Admin':
+            return MaterialPageRoute(builder: (_) => const Admin());
+          case 'Barbero':
+            return MaterialPageRoute(builder: (_) => const Barbero());
 
           default:
             return MaterialPageRoute(builder: (_) => const Login());
