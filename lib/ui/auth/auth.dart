@@ -88,14 +88,17 @@ class AuthService {
 
   // ── RECUPERAR / CAMBIAR CONTRASEÑA ────────────────────────────────────────
 
-  Future<void> recuperarPassword(String email) async {
+  Future<String?> recuperarPassword(String email) async {
     try {
       await _supabase.auth.resetPasswordForEmail(
         email,
         redirectTo: 'io.supabase.barber://reset-callback/',
       );
+      return null; // éxito
+    } on AuthException catch (e) {
+      return e.message;
     } catch (e) {
-      debugPrint('Error recovery: $e');
+      return 'Error al enviar el correo de recuperación';
     }
   }
 

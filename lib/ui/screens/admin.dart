@@ -145,6 +145,36 @@ class _DashboardScreenState extends State<_DashboardScreen> {
       );
     }
 
+    // Si _stats es null después de cargar, hubo un error — mostrar pantalla de reintento
+    if (_stats == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: Colors.orange, size: 48),
+            const SizedBox(height: 16),
+            const Text(
+              'Error al cargar el dashboard',
+              style: TextStyle(color: Colors.white70, fontSize: 16),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
+              onPressed: _cargar,
+              icon: const Icon(Icons.refresh, color: Colors.black),
+              label: const Text(
+                'Reintentar',
+                style: TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final s = _stats!;
 
     return RefreshIndicator(
@@ -581,13 +611,12 @@ class _TarjetaCita extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fecha = DateTime.parse(cita['fecha_hora']).toLocal();
-    final estado = cita['estado'] as String;
-    final color = estado == 'confirmada'
+    final c = CitaReciente.fromMap(cita);
+    final color = c.estado == 'confirmada'
         ? Colors.greenAccent
-        : estado == 'cancelada'
+        : c.estado == 'cancelada'
         ? Colors.red
-        : estado == 'completada'
+        : c.estado == 'completada'
         ? Colors.blueAccent
         : Colors.orange;
 
@@ -608,20 +637,24 @@ class _TarjetaCita extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${fecha.day}/${fecha.month}/${fecha.year}  ${_hora12(fecha)}',
+                  '${c.fechaHora.day}/${c.fechaHora.month}/${c.fechaHora.year}  ${_hora12(c.fechaHora)}',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 Text(
-                  'ID: ${cita['cliente_id'].toString().substring(0, 8)}...',
+                  '${c.nombreCliente} · ${c.nombreServicio}',
                   style: const TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+                Text(
+                  'Barbero: ${c.nombreBarbero}',
+                  style: const TextStyle(color: Colors.white38, fontSize: 11),
                 ),
               ],
             ),
           ),
-          _ChipEstado(estado: estado, color: color),
+          _ChipEstado(estado: c.estado, color: color),
         ],
       ),
     );

@@ -38,8 +38,8 @@ class LoginLogic {
 
   // ── Recuperar contraseña ──────────────────────────────────────────────────
 
-  Future<void> recuperarPassword(String email) async {
-    await _authService.recuperarPassword(email);
+  Future<String?> recuperarPassword(String email) async {
+    return await _authService.recuperarPassword(email);
   }
 
   // ── Obtener rol del usuario autenticado ───────────────────────────────────

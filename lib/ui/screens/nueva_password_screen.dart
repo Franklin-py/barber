@@ -10,12 +10,16 @@ class NuevaPasswordScreen extends StatefulWidget {
 
 class _NuevaPasswordScreenState extends State<NuevaPasswordScreen> {
   final _passController = TextEditingController();
+  final _confirmController = TextEditingController();
   final _authService = AuthService();
   bool _cargando = false;
+  bool _verPass = false;
+  bool _verConfirm = false;
 
   @override
   void dispose() {
     _passController.dispose();
+    _confirmController.dispose();
     super.dispose();
   }
 
@@ -24,9 +28,13 @@ class _NuevaPasswordScreenState extends State<NuevaPasswordScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('Nueva Contraseña'),
+        title: const Text(
+          'Nueva Contraseña',
+          style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
+        ),
         backgroundColor: Colors.black,
         centerTitle: true,
+        iconTheme: const IconThemeData(color: Colors.orange),
       ),
       body: Padding(
         padding: const EdgeInsets.all(30.0),
@@ -36,21 +44,73 @@ class _NuevaPasswordScreenState extends State<NuevaPasswordScreen> {
             const Icon(Icons.lock_reset, size: 80, color: Colors.orange),
             const SizedBox(height: 20),
             const Text(
-              'Ingresa tu nueva clave de acceso',
+              'Crea tu nueva contraseña',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white, fontSize: 18),
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Debe tener al menos 6 caracteres',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white54, fontSize: 14),
             ),
             const SizedBox(height: 30),
+
+            // Campo contraseña
             TextField(
               controller: _passController,
-              obscureText: true,
+              obscureText: !_verPass,
               style: const TextStyle(color: Colors.white),
               decoration: InputDecoration(
                 filled: true,
                 fillColor: Colors.grey[900],
-                labelText: 'Contraseña nueva',
+                labelText: 'Nueva contraseña',
                 labelStyle: const TextStyle(color: Colors.orange),
                 prefixIcon: const Icon(Icons.vpn_key, color: Colors.orange),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _verPass ? Icons.visibility_off : Icons.visibility,
+                    color: Colors.grey,
+                  ),
+                  onPressed: () => setState(() => _verPass = !_verPass),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: Colors.grey[700]!),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: Colors.orange, width: 2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Campo confirmar contraseña
+            TextField(
+              controller: _confirmController,
+              obscureText: !_verConfirm,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: Colors.grey[900],
+                labelText: 'Confirmar contraseña',
+                labelStyle: const TextStyle(color: Colors.orange),
+                prefixIcon: const Icon(
+                  Icons.lock_outline,
+                  color: Colors.orange,
+                ),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _verConfirm ? Icons.visibility_off : Icons.visibility,
+                    color: Colors.grey,
+                  ),
+                  onPressed: () => setState(() => _verConfirm = !_verConfirm),
+                ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide(color: Colors.grey[700]!),
@@ -62,24 +122,25 @@ class _NuevaPasswordScreenState extends State<NuevaPasswordScreen> {
               ),
             ),
             const SizedBox(height: 30),
+
             SizedBox(
               width: double.infinity,
-              height: 50,
+              height: 52,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.orange,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
                 onPressed: _cargando ? null : _actualizar,
                 child: _cargando
                     ? const CircularProgressIndicator(color: Colors.white)
                     : const Text(
-                        'ACTUALIZAR Y ENTRAR',
+                        'ACTUALIZAR CONTRASEÑA',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          color: Colors.black,
                           fontSize: 16,
                         ),
                       ),
@@ -92,45 +153,51 @@ class _NuevaPasswordScreenState extends State<NuevaPasswordScreen> {
   }
 
   void _actualizar() async {
-    // Validamos que no esté vacío y tenga largo mínimo
-    if (_passController.text.trim().length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('La clave debe tener al menos 6 caracteres'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
+    final pass = _passController.text.trim();
+    final confirm = _confirmController.text.trim();
+
+    if (pass.length < 6) {
+      _snack('La contraseña debe tener al menos 6 caracteres', error: true);
+      return;
+    }
+
+    if (pass != confirm) {
+      _snack('Las contraseñas no coinciden', error: true);
       return;
     }
 
     setState(() => _cargando = true);
 
-    // LLAMADA CORRECTA: Usamos actualizarNuevaPassword, NO recuperarPassword
-    final error = await _authService.actualizarNuevaPassword(
-      _passController.text.trim(),
-    );
+    final error = await _authService.actualizarNuevaPassword(pass);
+
+    if (!mounted) return;
+    setState(() => _cargando = false);
 
     if (error == null) {
-      if (mounted) {
-        // Limpiamos el historial de navegación y volvemos al Login
-        Navigator.pushNamedAndRemoveUntil(context, 'Login', (route) => false);
-
+      // Navegar al Login limpiando el historial
+      Navigator.pushNamedAndRemoveUntil(context, 'Login', (route) => false);
+      // Mostrar mensaje en la pantalla de Login usando un delay mínimo
+      Future.delayed(const Duration(milliseconds: 300), () {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              '¡Contraseña cambiada con éxito! Inicia sesión ahora.',
-            ),
+            content: Text('✅ Contraseña actualizada. Inicia sesión.'),
             backgroundColor: Colors.green,
+            duration: Duration(seconds: 4),
           ),
         );
-      }
+      });
     } else {
-      setState(() => _cargando = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $error'), backgroundColor: Colors.red),
-        );
-      }
+      _snack('Error: $error', error: true);
     }
+  }
+
+  void _snack(String msg, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? Colors.red : Colors.green[700],
+        duration: const Duration(seconds: 4),
+      ),
+    );
   }
 }

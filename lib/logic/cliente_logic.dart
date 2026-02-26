@@ -1,7 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Lógica del Cliente adaptada al esquema real:
-/// - citas.cliente_id → clientes.id_cliente (NO usuarios.id)
+/// - citas.cliente_id → clientes.id (NO usuarios.id)
 /// - citas.barbero_id → barberos.id (NO usuarios.id)
 /// - Para listar barberos: barberos JOIN usuarios
 class ClienteLogic {
@@ -26,15 +26,26 @@ class ClienteLogic {
     }
   }
 
-  /// Obtiene el clientes.id_cliente del usuario autenticado.
+  /// Obtiene el clientes.id del usuario autenticado.
   /// Se necesita para insertar y consultar citas.
   Future<String?> _obtenerClienteId() async {
-    final data = await _supabase
+    var data = await _supabase
         .from('clientes')
-        .select('id_cliente')
-        .eq('id_usuario', _usuarioId)
+        .select('id')
+        .eq('usuario_id', _usuarioId)
         .maybeSingle();
-    return data?['id_cliente']?.toString();
+
+    // Si no tiene registro en clientes, lo creamos automáticamente
+    if (data == null) {
+      final inserted = await _supabase
+          .from('clientes')
+          .insert({'usuario_id': _usuarioId})
+          .select('id')
+          .maybeSingle();
+      data = inserted;
+    }
+
+    return data?['id']?.toString();
   }
 
   // ── SERVICIOS ─────────────────────────────────────────────────────────────
@@ -49,16 +60,32 @@ class ClienteLogic {
 
   // ── BARBEROS ──────────────────────────────────────────────────────────────
 
-  /// Carga barberos haciendo join con usuarios para obtener el nombre.
+  /// Carga SOLO barberos activos: verifica rol en tiempo real para evitar
+  /// mostrar usuarios degradados a cliente en el selector.
   Future<List<Barbero>> cargarBarberos() async {
+    final rolData = await _supabase
+        .from('roles')
+        .select('id')
+        .eq('nombre', 'barbero')
+        .maybeSingle();
+
+    if (rolData == null) return [];
+    final rolBarberoId = rolData['id'].toString();
+
     final data = await _supabase
         .from('barberos')
         .select(
-          'id, especialidad, usuarios!barberos_usuario_id_fkey(nombre_completo)',
+          'id, especialidad, usuarios!barberos_usuario_id_fkey(nombre_completo, rol_id)',
         )
         .order('id', ascending: true);
 
-    return List<Map<String, dynamic>>.from(data).map(Barbero.fromMap).toList();
+    return List<Map<String, dynamic>>.from(data)
+        .where((b) {
+          final u = b['usuarios'] as Map<String, dynamic>? ?? {};
+          return u['rol_id']?.toString() == rolBarberoId;
+        })
+        .map(Barbero.fromMap)
+        .toList();
   }
 
   /// Filtra barberos sin cita en una ventana de ±29 min alrededor de fechaHora.

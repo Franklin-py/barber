@@ -65,14 +65,30 @@ class _LoginState extends State<Login> {
     await _navegarSegunResultado(resultado);
   }
 
-  void _onRecuperarPasswordPressed() {
+  Future<void> _onRecuperarPasswordPressed() async {
     final email = _emailController.text.trim();
     if (email.isEmpty) {
       _mostrarSnack('Escribe tu correo para recuperarlo');
       return;
     }
-    _logic.recuperarPassword(email);
-    _mostrarSnack('Se ha enviado un correo de recuperación');
+    if (!email.contains('@')) {
+      _mostrarSnack('Escribe un correo válido');
+      return;
+    }
+
+    setState(() => _cargando = true);
+    final error = await _logic.recuperarPassword(email);
+    if (!mounted) return;
+    setState(() => _cargando = false);
+
+    if (error == null) {
+      _mostrarSnack(
+        '✅ Correo enviado. Revisa tu bandeja y sigue el enlace para cambiar tu contraseña.',
+        esError: false,
+      );
+    } else {
+      _mostrarSnack('Error: $error', esError: true);
+    }
   }
 
   // ── Navegación ────────────────────────────────────────────────────────────
@@ -171,7 +187,8 @@ class _LoginState extends State<Login> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(mensaje),
-        backgroundColor: esError ? Colors.red : null,
+        backgroundColor: esError ? Colors.red : Colors.green[700],
+        duration: Duration(seconds: esError ? 4 : 6),
       ),
     );
   }

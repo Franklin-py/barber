@@ -1,8 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Lógica del Barbero adaptada al esquema real:
-/// - El barbero tiene usuarios.id pero citas.barbero_id → barberos.id
-/// - Hay que resolver: usuarios.id → barberos.id primero
 class BarberoLogic {
   final _supabase = Supabase.instance.client;
 
@@ -11,28 +8,103 @@ class BarberoLogic {
   // ── PERFIL ────────────────────────────────────────────────────────────────
 
   Future<PerfilBarbero?> cargarPerfil() async {
-    // Join usuarios → barberos para obtener todo en una consulta
     final data = await _supabase
         .from('usuarios')
         .select('''
           nombre_completo, email, telefono,
-          barberos!barberos_usuario_id_fkey(id, especialidad, foto_url, rating_promedio)
+          barberos!barberos_usuario_id_fkey(id, especialidad, foto_url, biografia, rating_promedio, instagram_url)
         ''')
         .eq('id', _usuarioId)
         .maybeSingle();
-
     if (data == null) return null;
     return PerfilBarbero.fromMap(data);
   }
 
-  /// Obtiene el barberos.id del usuario autenticado (necesario para filtrar citas).
   Future<String?> _obtenerBarberoId() async {
-    final data = await _supabase
+    var data = await _supabase
         .from('barberos')
         .select('id')
         .eq('usuario_id', _usuarioId)
         .maybeSingle();
+
+    // Si no tiene registro en barberos, lo creamos automáticamente
+    if (data == null) {
+      final inserted = await _supabase
+          .from('barberos')
+          .insert({'usuario_id': _usuarioId})
+          .select('id')
+          .maybeSingle();
+      data = inserted;
+    }
+
     return data?['id']?.toString();
+  }
+
+  // ── RESEÑAS ───────────────────────────────────────────────────────────────
+
+  /// Carga las reseñas del barbero autenticado con nombre del cliente.
+  Future<List<ReseniaBarbero>> cargarResenias() async {
+    final barberoId = await _obtenerBarberoId();
+    if (barberoId == null) return [];
+
+    final data = await _supabase
+        .from('resenas')
+        .select('''
+          id, puntuacion, comentario, creado_at,
+          citas!resenas_cita_id_fkey(
+            clientes!citas_cliente_id_fkey(
+              usuarios!clientes_usuario_id_fkey(nombre_completo)
+            )
+          )
+        ''')
+        .eq('barbero_id', barberoId)
+        .order('creado_at', ascending: false);
+
+    return List<Map<String, dynamic>>.from(
+      data,
+    ).map(ReseniaBarbero.fromMap).toList();
+  }
+
+  /// Actualiza el rating_promedio calculado en la tabla barberos.
+  Future<void> _recalcularRating(String barberoId) async {
+    final data = await _supabase
+        .from('resenas')
+        .select('puntuacion')
+        .eq('barbero_id', barberoId);
+
+    final lista = List<Map<String, dynamic>>.from(data);
+    if (lista.isEmpty) return;
+
+    final promedio =
+        lista
+            .map((r) => (r['puntuacion'] as num).toDouble())
+            .reduce((a, b) => a + b) /
+        lista.length;
+
+    await _supabase
+        .from('barberos')
+        .update({'rating_promedio': double.parse(promedio.toStringAsFixed(2))})
+        .eq('id', barberoId);
+  }
+
+  // ── ACTUALIZAR PERFIL ─────────────────────────────────────────────────────
+
+  Future<void> actualizarPerfil({
+    String? especialidad,
+    String? biografia,
+    String? instagramUrl,
+  }) async {
+    final barberoId = await _obtenerBarberoId();
+    if (barberoId == null) return;
+
+    final update = <String, dynamic>{};
+    if (especialidad != null) update['especialidad'] = especialidad;
+    if (biografia != null) update['biografia'] = biografia;
+    if (instagramUrl != null) update['instagram_url'] = instagramUrl;
+
+    if (update.isNotEmpty) {
+      await _supabase.from('barberos').update(update).eq('id', barberoId);
+    }
   }
 
   // ── CITAS ─────────────────────────────────────────────────────────────────
@@ -69,8 +141,8 @@ class BarberoLogic {
           id, fecha_hora, estado, notas,
           servicios!citas_servicio_id_fkey(nombre, precio),
           clientes!citas_cliente_id_fkey(
-            id_usuario,
-            usuarios!clientes_id_usuario_fkey(nombre_completo, telefono)
+            usuario_id,
+            usuarios!clientes_usuario_id_fkey(nombre_completo, telefono)
           )
         ''')
         .eq('barbero_id', barberoId)
@@ -156,6 +228,13 @@ class BarberoLogic {
         .eq('id', citaId);
   }
 
+  Future<void> completarCita(String citaId) async {
+    await _supabase
+        .from('citas')
+        .update({'estado': 'completada'})
+        .eq('id', citaId);
+  }
+
   // ── HELPERS ───────────────────────────────────────────────────────────────
 
   static String hora12(DateTime f) {
@@ -193,6 +272,8 @@ class PerfilBarbero {
   final String telefono;
   final String? especialidad;
   final String? fotoUrl;
+  final String? biografia;
+  final String? instagramUrl;
   final double rating;
 
   const PerfilBarbero({
@@ -201,6 +282,8 @@ class PerfilBarbero {
     required this.telefono,
     this.especialidad,
     this.fotoUrl,
+    this.biografia,
+    this.instagramUrl,
     required this.rating,
   });
 
@@ -212,6 +295,8 @@ class PerfilBarbero {
       telefono: m['telefono'] ?? '',
       especialidad: b['especialidad'],
       fotoUrl: b['foto_url'],
+      biografia: b['biografia'],
+      instagramUrl: b['instagram_url'],
       rating: double.tryParse(b['rating_promedio']?.toString() ?? '0') ?? 0.0,
     );
   }
@@ -248,11 +333,9 @@ class CitaBarbero {
   });
 
   factory CitaBarbero.fromMap(Map<String, dynamic> m) {
-    // clientes → usuarios para obtener nombre y teléfono
     final clienteMap = m['clientes'] as Map<String, dynamic>? ?? {};
     final usuarioMap = clienteMap['usuarios'] as Map<String, dynamic>? ?? {};
     final servicioMap = m['servicios'] as Map<String, dynamic>? ?? {};
-
     return CitaBarbero(
       id: m['id'].toString(),
       fechaHora: DateTime.parse(m['fecha_hora']).toLocal(),
@@ -269,6 +352,36 @@ class CitaBarbero {
   bool get esPendiente => estado == 'pendiente';
   bool get esConfirmada => estado == 'confirmada';
   bool get esCancelada => estado == 'cancelada';
+  bool get esCompletada => estado == 'completada';
+}
+
+class ReseniaBarbero {
+  final String id;
+  final int puntuacion;
+  final String? comentario;
+  final DateTime creadoAt;
+  final String nombreCliente;
+
+  const ReseniaBarbero({
+    required this.id,
+    required this.puntuacion,
+    this.comentario,
+    required this.creadoAt,
+    required this.nombreCliente,
+  });
+
+  factory ReseniaBarbero.fromMap(Map<String, dynamic> m) {
+    final citaMap = m['citas'] as Map<String, dynamic>? ?? {};
+    final clienteMap = citaMap['clientes'] as Map<String, dynamic>? ?? {};
+    final usuarioMap = clienteMap['usuarios'] as Map<String, dynamic>? ?? {};
+    return ReseniaBarbero(
+      id: m['id'].toString(),
+      puntuacion: m['puntuacion'] ?? 0,
+      comentario: m['comentario'],
+      creadoAt: DateTime.parse(m['creado_at']).toLocal(),
+      nombreCliente: usuarioMap['nombre_completo'] ?? 'Cliente',
+    );
+  }
 }
 
 class EstadisticasBarbero {

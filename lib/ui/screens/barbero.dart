@@ -14,16 +14,17 @@ class _BarberoState extends State<Barbero> with SingleTickerProviderStateMixin {
   final _logic = BarberoLogic();
   late TabController _tabController;
 
-  Map<String, dynamic>? _perfil;
+  PerfilBarbero? _perfil;
   EstadisticasBarbero? _stats;
   List<CitaBarbero> _citasHoy = [];
   List<CitaBarbero> _citasFuturas = [];
+  List<ReseniaBarbero> _resenias = [];
   bool _cargando = true;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _cargarTodo();
   }
 
@@ -41,13 +42,15 @@ class _BarberoState extends State<Barbero> with SingleTickerProviderStateMixin {
         _logic.cargarEstadisticas(),
         _logic.cargarCitasHoy(),
         _logic.cargarCitasFuturas(),
+        _logic.cargarResenias(),
       ]);
 
       setState(() {
-        _perfil = results[0] as Map<String, dynamic>?;
+        _perfil = results[0] as PerfilBarbero?;
         _stats = results[1] as EstadisticasBarbero;
         _citasHoy = results[2] as List<CitaBarbero>;
         _citasFuturas = results[3] as List<CitaBarbero>;
+        _resenias = results[4] as List<ReseniaBarbero>;
         _cargando = false;
       });
     } catch (e) {
@@ -208,6 +211,7 @@ class _BarberoState extends State<Barbero> with SingleTickerProviderStateMixin {
                         tabs: [
                           Tab(text: 'HOY (${_citasHoy.length})'),
                           Tab(text: 'PRÓXIMAS (${_citasFuturas.length})'),
+                          Tab(text: 'RESEÑAS (${_resenias.length})'),
                         ],
                       ),
                     ),
@@ -230,6 +234,7 @@ class _BarberoState extends State<Barbero> with SingleTickerProviderStateMixin {
                           onConfirmar: _onConfirmar,
                           onCancelar: _onCancelar,
                         ),
+                        _ListaResenias(resenias: _resenias),
                       ],
                     ),
                   ),
@@ -244,18 +249,23 @@ class _BarberoState extends State<Barbero> with SingleTickerProviderStateMixin {
 // CABECERA: PERFIL + ESTADÍSTICAS
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ─────────────────────────────────────────────────────────────────────────────
+// CABECERA: PERFIL + ESTADÍSTICAS
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _Cabecera extends StatelessWidget {
-  final Map<String, dynamic>? perfil;
+  final PerfilBarbero? perfil;
   final EstadisticasBarbero? stats;
 
   const _Cabecera({required this.perfil, required this.stats});
 
   @override
   Widget build(BuildContext context) {
-    final nombre = perfil?['nombre_completo'] ?? 'Barbero';
-    final iniciales = nombre.trim().isNotEmpty
-        ? nombre.trim().split(' ').map((p) => p[0]).take(2).join().toUpperCase()
-        : '?';
+    final nombre = perfil?.nombre ?? 'Barbero';
+    final iniciales = perfil?.iniciales ?? '?';
+    final especialidad = perfil?.especialidad;
+    final rating = perfil?.rating ?? 0.0;
+    final instagramUrl = perfil?.instagramUrl;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -269,10 +279,8 @@ class _Cabecera extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Fila de perfil
           Row(
             children: [
-              // Avatar con iniciales
               Container(
                 width: 62,
                 height: 62,
@@ -327,38 +335,156 @@ class _Cabecera extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    Container(
-                      margin: const EdgeInsets.only(top: 4),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.greenAccent.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: Colors.greenAccent.withOpacity(0.5),
+                    Row(
+                      children: [
+                        Container(
+                          margin: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.greenAccent.withOpacity(0.15),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: Colors.greenAccent.withOpacity(0.5),
+                            ),
+                          ),
+                          child: const Text(
+                            'BARBERO ✂️',
+                            style: TextStyle(
+                              color: Colors.greenAccent,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1,
+                            ),
+                          ),
                         ),
-                      ),
-                      child: const Text(
-                        'BARBERO ✂️',
-                        style: TextStyle(
-                          color: Colors.greenAccent,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1,
-                        ),
-                      ),
+                        if (especialidad != null) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              especialidad,
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 11,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
               ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.star_rounded,
+                        color: Colors.amber,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        rating.toStringAsFixed(1),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (instagramUrl != null && instagramUrl.isNotEmpty)
+                    GestureDetector(
+                      onTap: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Instagram: $instagramUrl'),
+                            action: SnackBarAction(
+                              label: 'OK',
+                              onPressed: () {},
+                            ),
+                            backgroundColor: const Color(0xFF833AB4),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [
+                              Color(0xFFE1306C),
+                              Color(0xFF833AB4),
+                              Color(0xFFFCAF45),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.camera_alt_rounded,
+                              color: Colors.white,
+                              size: 13,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Instagram',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    GestureDetector(
+                      onTap: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Edita tu perfil para agregar tu Instagram',
+                            ),
+                            backgroundColor: Colors.grey,
+                          ),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.grey[800],
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: const Text(
+                          '+ Agregar Instagram',
+                          style: TextStyle(color: Colors.white54, fontSize: 10),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
-
           const SizedBox(height: 24),
-
-          // Tarjetas de estadísticas
           if (stats != null)
             Row(
               children: [
@@ -770,4 +896,113 @@ class _TabBarDelegate extends SliverPersistentHeaderDelegate {
   double get minExtent => tabBar.preferredSize.height;
   @override
   bool shouldRebuild(covariant _TabBarDelegate oldDelegate) => false;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LISTA DE RESEÑAS
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ListaResenias extends StatelessWidget {
+  final List<ReseniaBarbero> resenias;
+  const _ListaResenias({required this.resenias});
+
+  @override
+  Widget build(BuildContext context) {
+    if (resenias.isEmpty) {
+      return const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.star_border_rounded, color: Colors.white24, size: 64),
+            SizedBox(height: 16),
+            Text(
+              'Aún no tienes reseñas',
+              style: TextStyle(color: Colors.white38, fontSize: 16),
+            ),
+          ],
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      itemCount: resenias.length,
+      itemBuilder: (_, i) => _TarjetaResenia(resenia: resenias[i]),
+    );
+  }
+}
+
+class _TarjetaResenia extends StatelessWidget {
+  final ReseniaBarbero resenia;
+  const _TarjetaResenia({required this.resenia});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.grey[900],
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.amber.withOpacity(0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: Colors.black,
+                child: Text(
+                  resenia.nombreCliente.isNotEmpty
+                      ? resenia.nombreCliente[0].toUpperCase()
+                      : '?',
+                  style: const TextStyle(
+                    color: Colors.orange,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  resenia.nombreCliente,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              // Estrellas
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(
+                  5,
+                  (i) => Icon(
+                    i < resenia.puntuacion
+                        ? Icons.star_rounded
+                        : Icons.star_border_rounded,
+                    color: Colors.amber,
+                    size: 16,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (resenia.comentario != null && resenia.comentario!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              resenia.comentario!,
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            '${resenia.creadoAt.day}/${resenia.creadoAt.month}/${resenia.creadoAt.year}',
+            style: const TextStyle(color: Colors.white38, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
 }

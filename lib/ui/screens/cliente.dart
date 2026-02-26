@@ -62,12 +62,20 @@ class _ClienteState extends State<Cliente> {
 
   // Busca el servicio de Supabase que coincide con el nombre del carrusel
   Servicio? _matchServicio(String nombreCarrusel) {
+    final buscar = nombreCarrusel.toLowerCase().trim();
     try {
-      return _servicios.firstWhere(
-        (s) => s.nombre.toLowerCase().contains(
-          nombreCarrusel.toLowerCase().split(' ').first,
-        ),
-      );
+      return _servicios.firstWhere((s) {
+        final sNombre = s.nombre.toLowerCase().trim();
+        if (sNombre == buscar) return true;
+        final minLen = sNombre.length < buscar.length
+            ? sNombre.length
+            : buscar.length;
+        if (minLen >= 5 &&
+            (sNombre.startsWith(buscar) || buscar.startsWith(sNombre))) {
+          return true;
+        }
+        return false;
+      });
     } catch (_) {
       return null;
     }
@@ -98,17 +106,28 @@ class _ClienteState extends State<Cliente> {
 
   @override
   Widget build(BuildContext context) {
-    // Servicios que no están en el carrusel → van en la lista de abajo
+    // Nombres del carrusel normalizados para comparación exacta
     final nombresCarrusel = _kCortes
-        .map((c) => c['nombre']!.toLowerCase())
+        .map((c) => c['nombre']!.toLowerCase().trim())
         .toList();
-    final serviciosExtra = _servicios
-        .where(
-          (s) => !nombresCarrusel.any(
-            (n) => n.contains(s.nombre.toLowerCase().split(' ').first),
-          ),
-        )
-        .toList();
+
+    // Un servicio va a MÁS SERVICIOS si su nombre NO coincide
+    // exactamente (normalizado) con ninguno del carrusel.
+    // Usamos startsWith en ambas direcciones para cubrir variantes
+    // como "Buzz Cut" ↔ "buzz cut extra" pero NO "Barba" ↔ "Barba Italiana"
+    final serviciosExtra = _servicios.where((s) {
+      final sNombre = s.nombre.toLowerCase().trim();
+      return !nombresCarrusel.any((n) {
+        // Coinciden si son iguales, o si uno empieza con el otro
+        // (solo si la longitud del más corto >= 5 para no ser muy permisivo)
+        if (n == sNombre) return true;
+        final minLen = n.length < sNombre.length ? n.length : sNombre.length;
+        if (minLen >= 5 && (n.startsWith(sNombre) || sNombre.startsWith(n))) {
+          return true;
+        }
+        return false;
+      });
+    }).toList();
 
     return Scaffold(
       backgroundColor: Colors.black,
