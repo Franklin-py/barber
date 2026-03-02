@@ -101,6 +101,19 @@ class _BarberoState extends State<Barbero> with SingleTickerProviderStateMixin {
 
   // ── Helpers UI ────────────────────────────────────────────────────────────
 
+  void _abrirEditarPerfil() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _ModalEditarPerfilBarbero(
+        logic: _logic,
+        perfil: _perfil,
+        onGuardado: _cargarTodo,
+      ),
+    );
+  }
+
   void _snack(String msg, {Color? color}) {
     if (!mounted) return;
     ScaffoldMessenger.of(
@@ -191,7 +204,11 @@ class _BarberoState extends State<Barbero> with SingleTickerProviderStateMixin {
                 slivers: [
                   // ── Cabecera con perfil + stats ──
                   SliverToBoxAdapter(
-                    child: _Cabecera(perfil: _perfil, stats: _stats),
+                    child: _Cabecera(
+                      perfil: _perfil,
+                      stats: _stats,
+                      onEditarPerfil: _abrirEditarPerfil,
+                    ),
                   ),
 
                   // ── TabBar ──
@@ -209,7 +226,7 @@ class _BarberoState extends State<Barbero> with SingleTickerProviderStateMixin {
                           letterSpacing: 1,
                         ),
                         tabs: [
-                          Tab(text: 'HOY (${_citasHoy.length})'),
+                          Tab(text: 'RECIENTES (${_citasHoy.length})'),
                           Tab(text: 'PRÓXIMAS (${_citasFuturas.length})'),
                           Tab(text: 'RESEÑAS (${_resenias.length})'),
                         ],
@@ -256,8 +273,13 @@ class _BarberoState extends State<Barbero> with SingleTickerProviderStateMixin {
 class _Cabecera extends StatelessWidget {
   final PerfilBarbero? perfil;
   final EstadisticasBarbero? stats;
+  final VoidCallback onEditarPerfil;
 
-  const _Cabecera({required this.perfil, required this.stats});
+  const _Cabecera({
+    required this.perfil,
+    required this.stats,
+    required this.onEditarPerfil,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -266,6 +288,7 @@ class _Cabecera extends StatelessWidget {
     final especialidad = perfil?.especialidad;
     final rating = perfil?.rating ?? 0.0;
     final instagramUrl = perfil?.instagramUrl;
+    final fotoUrl = perfil?.fotoUrl;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -281,33 +304,68 @@ class _Cabecera extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 62,
-                height: 62,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [Colors.orange, Color(0xFFFF6B00)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.orange.withOpacity(0.4),
-                      blurRadius: 12,
-                      spreadRadius: 2,
+              GestureDetector(
+                onTap: onEditarPerfil,
+                child: Stack(
+                  children: [
+                    Container(
+                      width: 66,
+                      height: 66,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: fotoUrl == null
+                            ? const LinearGradient(
+                                colors: [Colors.orange, Color(0xFFFF6B00)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              )
+                            : null,
+                        image: fotoUrl != null
+                            ? DecorationImage(
+                                image: NetworkImage(fotoUrl),
+                                fit: BoxFit.cover,
+                              )
+                            : null,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.orange.withOpacity(0.4),
+                            blurRadius: 12,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: fotoUrl == null
+                          ? Center(
+                              child: Text(
+                                iniciales,
+                                style: const TextStyle(
+                                  color: Colors.black,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 22,
+                                ),
+                              ),
+                            )
+                          : null,
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: Colors.orange,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.black, width: 1.5),
+                        ),
+                        child: const Icon(
+                          Icons.edit,
+                          color: Colors.black,
+                          size: 11,
+                        ),
+                      ),
                     ),
                   ],
-                ),
-                child: Center(
-                  child: Text(
-                    iniciales,
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 22,
-                    ),
-                  ),
                 ),
               ),
               const SizedBox(width: 16),
@@ -1002,6 +1060,312 @@ class _TarjetaResenia extends StatelessWidget {
             style: const TextStyle(color: Colors.white38, fontSize: 11),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MODAL EDITAR PERFIL BARBERO
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ModalEditarPerfilBarbero extends StatefulWidget {
+  final BarberoLogic logic;
+  final PerfilBarbero? perfil;
+  final VoidCallback onGuardado;
+
+  const _ModalEditarPerfilBarbero({
+    required this.logic,
+    required this.perfil,
+    required this.onGuardado,
+  });
+
+  @override
+  State<_ModalEditarPerfilBarbero> createState() =>
+      _ModalEditarPerfilBarberoState();
+}
+
+class _ModalEditarPerfilBarberoState extends State<_ModalEditarPerfilBarbero> {
+  late final TextEditingController _especialidadCtrl;
+  late final TextEditingController _bioCtrl;
+  late final TextEditingController _igCtrl;
+  late final TextEditingController _fotoCtrl;
+  late final TextEditingController _telCtrl;
+  bool _guardando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _especialidadCtrl = TextEditingController(
+      text: widget.perfil?.especialidad ?? '',
+    );
+    _bioCtrl = TextEditingController(text: widget.perfil?.biografia ?? '');
+    _igCtrl = TextEditingController(text: widget.perfil?.instagramUrl ?? '');
+    _fotoCtrl = TextEditingController(text: widget.perfil?.fotoUrl ?? '');
+    _telCtrl = TextEditingController(text: widget.perfil?.telefono ?? '');
+  }
+
+  @override
+  void dispose() {
+    _especialidadCtrl.dispose();
+    _bioCtrl.dispose();
+    _igCtrl.dispose();
+    _fotoCtrl.dispose();
+    _telCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    setState(() => _guardando = true);
+
+    final error = await widget.logic.actualizarPerfil(
+      especialidad: _especialidadCtrl.text.trim().isEmpty
+          ? null
+          : _especialidadCtrl.text.trim(),
+      biografia: _bioCtrl.text.trim().isEmpty ? null : _bioCtrl.text.trim(),
+      instagramUrl: _igCtrl.text.trim().isEmpty ? null : _igCtrl.text.trim(),
+      fotoUrl: _fotoCtrl.text.trim().isEmpty ? null : _fotoCtrl.text.trim(),
+      telefono: _telCtrl.text.trim().isEmpty ? null : _telCtrl.text.trim(),
+    );
+
+    if (!mounted) return;
+    setState(() => _guardando = false);
+
+    if (error == null) {
+      Navigator.pop(context);
+      widget.onGuardado();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Perfil actualizado ✅'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF1A1A1A),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: EdgeInsets.fromLTRB(24, 20, 24, 24 + bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Handle
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Título
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.person_outline,
+                    color: Colors.orange,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Editar Perfil',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+
+            // Preview foto si hay URL
+            if (_fotoCtrl.text.isNotEmpty)
+              Center(
+                child: Container(
+                  width: 80,
+                  height: 80,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    image: DecorationImage(
+                      image: NetworkImage(_fotoCtrl.text),
+                      fit: BoxFit.cover,
+                    ),
+                    border: Border.all(color: Colors.orange, width: 2),
+                  ),
+                ),
+              ),
+
+            _Campo(
+              ctrl: _fotoCtrl,
+              label: 'URL de foto de perfil',
+              icono: Icons.photo_camera_outlined,
+              hint: 'https://...',
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 14),
+            _Campo(
+              ctrl: _telCtrl,
+              label: 'Teléfono',
+              icono: Icons.phone_outlined,
+              hint: '+58 412...',
+              tipo: TextInputType.phone,
+            ),
+            const SizedBox(height: 14),
+            _Campo(
+              ctrl: _especialidadCtrl,
+              label: 'Especialidad',
+              icono: Icons.content_cut,
+              hint: 'Ej: Fades, Barbas, Cortes clásicos...',
+            ),
+            const SizedBox(height: 14),
+            _Campo(
+              ctrl: _bioCtrl,
+              label: 'Biografía',
+              icono: Icons.notes_outlined,
+              hint: 'Cuéntale algo a tus clientes...',
+              maxLines: 3,
+            ),
+            const SizedBox(height: 14),
+            // Instagram con gradiente decorativo
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                gradient: LinearGradient(
+                  colors: [
+                    const Color(0xFFE1306C).withOpacity(0.08),
+                    const Color(0xFF833AB4).withOpacity(0.08),
+                  ],
+                ),
+                border: Border.all(
+                  color: const Color(0xFF833AB4).withOpacity(0.3),
+                ),
+              ),
+              child: _Campo(
+                ctrl: _igCtrl,
+                label: 'Instagram',
+                icono: Icons.camera_alt_outlined,
+                hint: '@tu_usuario',
+                iconColor: const Color(0xFFE1306C),
+                transparent: true,
+              ),
+            ),
+            const SizedBox(height: 28),
+
+            // Botón guardar
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.orange,
+                  foregroundColor: Colors.black,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: _guardando ? null : _guardar,
+                child: _guardando
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          color: Colors.black,
+                          strokeWidth: 2.5,
+                        ),
+                      )
+                    : const Text(
+                        'GUARDAR CAMBIOS',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
+                          letterSpacing: 1,
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Campo de texto reutilizable para los modales de perfil.
+class _Campo extends StatelessWidget {
+  final TextEditingController ctrl;
+  final String label;
+  final IconData icono;
+  final String? hint;
+  final int maxLines;
+  final TextInputType tipo;
+  final Color iconColor;
+  final bool transparent;
+  final ValueChanged<String>? onChanged;
+
+  const _Campo({
+    required this.ctrl,
+    required this.label,
+    required this.icono,
+    this.hint,
+    this.maxLines = 1,
+    this.tipo = TextInputType.text,
+    this.iconColor = Colors.orange,
+    this.transparent = false,
+    this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: ctrl,
+      maxLines: maxLines,
+      keyboardType: tipo,
+      style: const TextStyle(color: Colors.white),
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        hintStyle: const TextStyle(color: Colors.white30, fontSize: 13),
+        labelStyle: TextStyle(color: iconColor, fontSize: 13),
+        prefixIcon: Icon(icono, color: iconColor, size: 18),
+        filled: !transparent,
+        fillColor: transparent
+            ? Colors.transparent
+            : Colors.white.withOpacity(0.05),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.white12),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: iconColor, width: 1.5),
+        ),
+        border: transparent ? InputBorder.none : null,
       ),
     );
   }

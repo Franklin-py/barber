@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 class BarberoLogic {
   final _supabase = Supabase.instance.client;
+  String? _barberoIdCache; // Cache para evitar múltiples queries
 
   String get _usuarioId => _supabase.auth.currentUser!.id;
 
@@ -21,6 +22,9 @@ class BarberoLogic {
   }
 
   Future<String?> _obtenerBarberoId() async {
+    // Cache: evitar múltiples roundtrips en la misma sesión
+    if (_barberoIdCache != null) return _barberoIdCache;
+
     var data = await _supabase
         .from('barberos')
         .select('id')
@@ -37,12 +41,15 @@ class BarberoLogic {
       data = inserted;
     }
 
-    return data?['id']?.toString();
+    _barberoIdCache = data?['id']?.toString();
+    return _barberoIdCache;
   }
 
   // ── RESEÑAS ───────────────────────────────────────────────────────────────
 
   /// Carga las reseñas del barbero autenticado con nombre del cliente.
+  /// resenas NO tiene barbero_id directo.
+  /// Filtramos via JOIN: resenas → citas.barbero_id = barberoId
   Future<List<ReseniaBarbero>> cargarResenias() async {
     final barberoId = await _obtenerBarberoId();
     if (barberoId == null) return [];
@@ -52,27 +59,42 @@ class BarberoLogic {
         .select('''
           id, puntuacion, comentario, creado_at,
           citas!resenas_cita_id_fkey(
+            barbero_id,
             clientes!citas_cliente_id_fkey(
               usuarios!clientes_usuario_id_fkey(nombre_completo)
             )
           )
         ''')
-        .eq('barbero_id', barberoId)
         .order('creado_at', ascending: false);
 
-    return List<Map<String, dynamic>>.from(
-      data,
-    ).map(ReseniaBarbero.fromMap).toList();
+    // Filtrar en Dart: solo reseñas cuya cita pertenece a este barbero
+    final todas = List<Map<String, dynamic>>.from(data);
+    final mias = todas.where((r) {
+      final cita = r['citas'] as Map<String, dynamic>? ?? {};
+      return cita['barbero_id']?.toString() == barberoId;
+    }).toList();
+
+    return mias.map(ReseniaBarbero.fromMap).toList();
   }
 
   /// Actualiza el rating_promedio calculado en la tabla barberos.
   Future<void> _recalcularRating(String barberoId) async {
-    final data = await _supabase
+    // resenas no tiene barbero_id → navegar via citas
+    final citasData = await _supabase
+        .from('citas')
+        .select('id')
+        .eq('barbero_id', barberoId);
+    final citaIds = List<Map<String, dynamic>>.from(
+      citasData,
+    ).map((c) => c['id'].toString()).toList();
+    if (citaIds.isEmpty) return;
+
+    final resenasData = await _supabase
         .from('resenas')
         .select('puntuacion')
-        .eq('barbero_id', barberoId);
+        .inFilter('cita_id', citaIds);
 
-    final lista = List<Map<String, dynamic>>.from(data);
+    final lista = List<Map<String, dynamic>>.from(resenasData);
     if (lista.isEmpty) return;
 
     final promedio =
@@ -89,21 +111,40 @@ class BarberoLogic {
 
   // ── ACTUALIZAR PERFIL ─────────────────────────────────────────────────────
 
-  Future<void> actualizarPerfil({
+  Future<String?> actualizarPerfil({
     String? especialidad,
     String? biografia,
     String? instagramUrl,
+    String? fotoUrl,
+    String? telefono,
   }) async {
-    final barberoId = await _obtenerBarberoId();
-    if (barberoId == null) return;
+    try {
+      final barberoId = await _obtenerBarberoId();
+      if (barberoId == null) return 'No se encontró tu perfil';
 
-    final update = <String, dynamic>{};
-    if (especialidad != null) update['especialidad'] = especialidad;
-    if (biografia != null) update['biografia'] = biografia;
-    if (instagramUrl != null) update['instagram_url'] = instagramUrl;
+      final update = <String, dynamic>{};
+      if (especialidad != null) update['especialidad'] = especialidad;
+      if (biografia != null) update['biografia'] = biografia;
+      if (instagramUrl != null) update['instagram_url'] = instagramUrl;
+      if (fotoUrl != null) update['foto_url'] = fotoUrl;
 
-    if (update.isNotEmpty) {
-      await _supabase.from('barberos').update(update).eq('id', barberoId);
+      if (update.isNotEmpty) {
+        await _supabase.from('barberos').update(update).eq('id', barberoId);
+      }
+
+      // Actualizar teléfono en usuarios
+      if (telefono != null) {
+        await _supabase
+            .from('usuarios')
+            .update({'telefono': telefono})
+            .eq('id', _usuarioId);
+      }
+
+      // Limpiar cache para forzar recarga del perfil
+      _barberoIdCache = null;
+      return null; // éxito
+    } catch (e) {
+      return 'Error al guardar: $e';
     }
   }
 
@@ -114,8 +155,12 @@ class BarberoLogic {
     if (barberoId == null) return [];
 
     final hoy = DateTime.now();
-    final inicio = DateTime(hoy.year, hoy.month, hoy.day).toUtc();
-    final fin = inicio.add(const Duration(days: 1));
+    // Desde hace 7 días (00:00 local) hasta fin de hoy (23:59 local)
+    final hace7 = hoy.subtract(const Duration(days: 7));
+    final inicioLocal = DateTime(hace7.year, hace7.month, hace7.day, 0, 0, 0);
+    final finLocal = DateTime(hoy.year, hoy.month, hoy.day, 23, 59, 59);
+    final inicio = inicioLocal.toUtc();
+    final fin = finLocal.toUtc();
 
     return _consultarCitas(barberoId: barberoId, desde: inicio, hasta: fin);
   }
@@ -124,8 +169,10 @@ class BarberoLogic {
     final barberoId = await _obtenerBarberoId();
     if (barberoId == null) return [];
 
-    final manana = DateTime.now().add(const Duration(days: 1));
-    final inicio = DateTime(manana.year, manana.month, manana.day).toUtc();
+    final hoy = DateTime.now();
+    // Desde mañana a las 00:00 LOCAL
+    final manana = DateTime(hoy.year, hoy.month, hoy.day + 1, 0, 0, 0);
+    final inicio = manana.toUtc();
 
     return _consultarCitas(barberoId: barberoId, desde: inicio);
   }

@@ -104,6 +104,18 @@ class _ClienteState extends State<Cliente> {
     );
   }
 
+  void _abrirEditarPerfil() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _ModalEditarPerfilCliente(
+        logic: _logic,
+        onGuardado: () => setState(() {}),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Nombres del carrusel normalizados para comparación exacta
@@ -131,7 +143,11 @@ class _ClienteState extends State<Cliente> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      drawer: _Drawer(logic: _logic, onHistorial: _abrirHistorial),
+      drawer: _Drawer(
+        logic: _logic,
+        onHistorial: _abrirHistorial,
+        onEditarPerfil: _abrirEditarPerfil,
+      ),
       appBar: AppBar(
         title: const Text(
           'CJ BARBERSHOP',
@@ -248,8 +264,13 @@ class _ClienteState extends State<Cliente> {
 class _Drawer extends StatelessWidget {
   final ClienteLogic logic;
   final VoidCallback onHistorial;
+  final VoidCallback onEditarPerfil;
 
-  const _Drawer({required this.logic, required this.onHistorial});
+  const _Drawer({
+    required this.logic,
+    required this.onHistorial,
+    required this.onEditarPerfil,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -286,6 +307,17 @@ class _Drawer extends StatelessWidget {
             onTap: () {
               Navigator.pop(context);
               onHistorial();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.person_outline, color: Colors.orange),
+            title: const Text(
+              'Editar Perfil',
+              style: TextStyle(color: Colors.white, fontSize: 16),
+            ),
+            onTap: () {
+              Navigator.pop(context);
+              onEditarPerfil();
             },
           ),
           const Spacer(),
@@ -548,10 +580,18 @@ class _ModalReservaState extends State<_ModalReserva> {
   bool _guardando = false;
   bool _verificandoDisponibilidad = false;
 
+  // Servicios adicionales que se pueden sumar al corte principal
+  List<Servicio> _serviciosAdicionales = []; // todos los candidatos
+  final List<Servicio> _seleccionados = []; // los que el cliente eligió
+
+  double get _precioTotal =>
+      widget.servicio.precio + _seleccionados.fold(0.0, (s, a) => s + a.precio);
+
   @override
   void initState() {
     super.initState();
     _cargarBarberos();
+    _cargarAdicionales();
   }
 
   Future<void> _cargarBarberos() async {
@@ -566,6 +606,18 @@ class _ModalReservaState extends State<_ModalReserva> {
     } catch (e) {
       setState(() => _cargandoBarberos = false);
     }
+  }
+
+  Future<void> _cargarAdicionales() async {
+    try {
+      final todos = await widget.logic.cargarServicios();
+      // Adicionales = servicios activos que NO son el servicio principal
+      setState(() {
+        _serviciosAdicionales = todos
+            .where((s) => s.id != widget.servicio.id)
+            .toList();
+      });
+    } catch (_) {}
   }
 
   // Cuando cambia fecha u hora, re-filtra los barberos disponibles
@@ -681,6 +733,7 @@ class _ModalReservaState extends State<_ModalReserva> {
       servicioId: widget.servicio.id,
       barberoId: _barberoElegido!.id,
       fechaHora: fechaHora,
+      serviciosAdicionales: _seleccionados,
     );
 
     if (!mounted) return;
@@ -740,14 +793,26 @@ class _ModalReservaState extends State<_ModalReserva> {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              '\$${widget.servicio.precio.toStringAsFixed(2)}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.orange,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+            // Precio: base + adicionales seleccionados
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  '\$${_precioTotal.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                    color: Colors.orange,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (_seleccionados.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '(base \$${widget.servicio.precio.toStringAsFixed(2)})',
+                    style: const TextStyle(color: Colors.white38, fontSize: 12),
+                  ),
+                ],
+              ],
             ),
             if (widget.servicio.duracionMinutos > 0) ...[
               const SizedBox(height: 6),
@@ -866,7 +931,98 @@ class _ModalReservaState extends State<_ModalReserva> {
                         .toList(),
               ),
 
-            const SizedBox(height: 28),
+            const SizedBox(height: 24),
+
+            // ── Servicios adicionales ──
+            if (_serviciosAdicionales.isNotEmpty) ...[
+              Row(
+                children: [
+                  const Icon(
+                    Icons.add_circle_outline,
+                    color: Colors.orange,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'Agregar servicios extra',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _serviciosAdicionales.map((s) {
+                  final sel = _seleccionados.any((x) => x.id == s.id);
+                  return GestureDetector(
+                    onTap: () => setState(() {
+                      sel
+                          ? _seleccionados.removeWhere((x) => x.id == s.id)
+                          : _seleccionados.add(s);
+                    }),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: sel
+                            ? Colors.orange.withOpacity(0.15)
+                            : Colors.white.withOpacity(0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: sel
+                              ? Colors.orange
+                              : Colors.white.withOpacity(0.15),
+                          width: sel ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            sel ? Icons.check_circle : Icons.add_circle_outline,
+                            color: sel ? Colors.orange : Colors.white38,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            s.nombre,
+                            style: TextStyle(
+                              color: sel ? Colors.orange : Colors.white70,
+                              fontSize: 13,
+                              fontWeight: sel
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '+\$${s.precio.toStringAsFixed(2)}',
+                            style: TextStyle(
+                              color: sel
+                                  ? Colors.orange.withOpacity(0.8)
+                                  : Colors.white38,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 4),
+            ],
+
+            const SizedBox(height: 20),
 
             // ── Botón confirmar ──
             ElevatedButton(
@@ -1174,6 +1330,417 @@ class _BotonSelector extends StatelessWidget {
         ),
       ),
       onPressed: onTap,
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MODAL EDITAR PERFIL CLIENTE
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ModalEditarPerfilCliente extends StatefulWidget {
+  final ClienteLogic logic;
+  final VoidCallback onGuardado;
+
+  const _ModalEditarPerfilCliente({
+    required this.logic,
+    required this.onGuardado,
+  });
+
+  @override
+  State<_ModalEditarPerfilCliente> createState() =>
+      _ModalEditarPerfilClienteState();
+}
+
+class _ModalEditarPerfilClienteState extends State<_ModalEditarPerfilCliente> {
+  final _telCtrl = TextEditingController();
+  final _preferenciasCtrl = TextEditingController();
+  final _estiloCtrl = TextEditingController();
+  DateTime? _fechaNacimiento;
+  bool _cargando = true;
+  bool _guardando = false;
+
+  // Estilos predefinidos para chips de selección rápida
+  static const _estilos = [
+    'Fade clásico',
+    'Low Fade',
+    'Mid Fade',
+    'High Fade',
+    'Buzz Cut',
+    'Undercut',
+    'Pompadour',
+    'Mullet',
+    'Barba italiana',
+    'Barba degradada',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarPerfil();
+  }
+
+  Future<void> _cargarPerfil() async {
+    final perfil = await widget.logic.cargarPerfilCliente();
+    if (!mounted) return;
+    setState(() {
+      _telCtrl.text = perfil?.telefono ?? '';
+      _preferenciasCtrl.text = perfil?.preferencias ?? '';
+      _estiloCtrl.text = perfil?.estiloFavorito ?? '';
+      _fechaNacimiento = perfil?.fechaNacimiento;
+      _cargando = false;
+    });
+  }
+
+  Future<void> _elegirFecha() async {
+    final hoy = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _fechaNacimiento ?? DateTime(hoy.year - 20),
+      firstDate: DateTime(1950),
+      lastDate: DateTime(hoy.year - 10),
+      builder: (ctx, child) => Theme(
+        data: Theme.of(ctx).copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: Colors.orange,
+            onPrimary: Colors.black,
+            surface: Color(0xFF1A1A1A),
+            onSurface: Colors.white,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null) setState(() => _fechaNacimiento = picked);
+  }
+
+  Future<void> _guardar() async {
+    setState(() => _guardando = true);
+
+    String? fechaStr;
+    if (_fechaNacimiento != null) {
+      final f = _fechaNacimiento!;
+      fechaStr =
+          '${f.year}-${f.month.toString().padLeft(2, '0')}-${f.day.toString().padLeft(2, '0')}';
+    }
+
+    final error = await widget.logic.actualizarPerfilCliente(
+      telefono: _telCtrl.text.trim().isEmpty ? null : _telCtrl.text.trim(),
+      preferencias: _preferenciasCtrl.text.trim().isEmpty
+          ? null
+          : _preferenciasCtrl.text.trim(),
+      estiloFavorito: _estiloCtrl.text.trim().isEmpty
+          ? null
+          : _estiloCtrl.text.trim(),
+      fechaNacimiento: fechaStr,
+    );
+
+    if (!mounted) return;
+    setState(() => _guardando = false);
+
+    if (error == null) {
+      Navigator.pop(context);
+      widget.onGuardado();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Perfil actualizado ✅'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _telCtrl.dispose();
+    _preferenciasCtrl.dispose();
+    _estiloCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF1A1A1A),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: EdgeInsets.fromLTRB(24, 20, 24, 24 + bottom),
+      child: _cargando
+          ? const SizedBox(
+              height: 200,
+              child: Center(
+                child: CircularProgressIndicator(color: Colors.orange),
+              ),
+            )
+          : SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Handle
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Título
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.person_outline,
+                          color: Colors.orange,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Text(
+                        'Mi Perfil',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Teléfono
+                  _CampoCliente(
+                    ctrl: _telCtrl,
+                    label: 'Teléfono',
+                    icono: Icons.phone_outlined,
+                    hint: '+58 412...',
+                    tipo: TextInputType.phone,
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Fecha de nacimiento
+                  GestureDetector(
+                    onTap: _elegirFecha,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.cake_outlined,
+                            color: Colors.orange,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Fecha de nacimiento',
+                                  style: TextStyle(
+                                    color: Colors.orange,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _fechaNacimiento != null
+                                      ? '${_fechaNacimiento!.day}/${_fechaNacimiento!.month}/${_fechaNacimiento!.year}'
+                                      : 'Toca para seleccionar',
+                                  style: TextStyle(
+                                    color: _fechaNacimiento != null
+                                        ? Colors.white
+                                        : Colors.white30,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(
+                            Icons.chevron_right,
+                            color: Colors.white38,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Preferencias
+                  _CampoCliente(
+                    ctrl: _preferenciasCtrl,
+                    label: 'Preferencias (horario, atención, etc.)',
+                    icono: Icons.tune_outlined,
+                    hint: 'Ej: Prefiero citas en la mañana...',
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Estilo favorito
+                  const Text(
+                    'Estilo favorito',
+                    style: TextStyle(
+                      color: Colors.orange,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Chips de selección rápida
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _estilos.map((e) {
+                      final sel = _estiloCtrl.text == e;
+                      return GestureDetector(
+                        onTap: () =>
+                            setState(() => _estiloCtrl.text = sel ? '' : e),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: sel
+                                ? Colors.orange
+                                : Colors.white.withOpacity(0.07),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: sel
+                                  ? Colors.orange
+                                  : Colors.white.withOpacity(0.12),
+                            ),
+                          ),
+                          child: Text(
+                            e,
+                            style: TextStyle(
+                              color: sel ? Colors.black : Colors.white70,
+                              fontSize: 13,
+                              fontWeight: sel
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  // Campo libre si quiere escribir otro
+                  _CampoCliente(
+                    ctrl: _estiloCtrl,
+                    label: 'O escribe tu estilo',
+                    icono: Icons.content_cut,
+                    hint: 'Ej: Barba italiana larga...',
+                  ),
+                  const SizedBox(height: 28),
+
+                  // Botón guardar
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange,
+                        foregroundColor: Colors.black,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: _guardando ? null : _guardar,
+                      child: _guardando
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                color: Colors.black,
+                                strokeWidth: 2.5,
+                              ),
+                            )
+                          : const Text(
+                              'GUARDAR',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15,
+                                letterSpacing: 1,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _CampoCliente extends StatelessWidget {
+  final TextEditingController ctrl;
+  final String label;
+  final IconData icono;
+  final String? hint;
+  final int maxLines;
+  final TextInputType tipo;
+
+  const _CampoCliente({
+    required this.ctrl,
+    required this.label,
+    required this.icono,
+    this.hint,
+    this.maxLines = 1,
+    this.tipo = TextInputType.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: ctrl,
+      maxLines: maxLines,
+      keyboardType: tipo,
+      style: const TextStyle(color: Colors.white),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        hintStyle: const TextStyle(color: Colors.white30, fontSize: 13),
+        labelStyle: const TextStyle(color: Colors.orange, fontSize: 13),
+        prefixIcon: Icon(icono, color: Colors.orange, size: 18),
+        filled: true,
+        fillColor: Colors.white.withOpacity(0.05),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Colors.white12),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Colors.orange, width: 1.5),
+        ),
+      ),
     );
   }
 }

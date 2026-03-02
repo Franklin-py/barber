@@ -1,4 +1,60 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// MODELO PERFIL CLIENTE
+// ─────────────────────────────────────────────────────────────────────────────
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+class PerfilCliente {
+  final String nombre;
+  final String email;
+  final String? telefono;
+  final DateTime? fechaNacimiento;
+  final String? preferencias;
+  final String? estiloFavorito;
+
+  const PerfilCliente({
+    required this.nombre,
+    required this.email,
+    this.telefono,
+    this.fechaNacimiento,
+    this.preferencias,
+    this.estiloFavorito,
+  });
+
+  factory PerfilCliente.fromMap(Map<String, dynamic> m) {
+    final c = m['clientes'] as Map<String, dynamic>? ?? {};
+    DateTime? nacimiento;
+    if (c['fecha_nacimiento'] != null) {
+      try {
+        nacimiento = DateTime.parse(c['fecha_nacimiento']);
+      } catch (_) {}
+    }
+    return PerfilCliente(
+      nombre: m['nombre_completo'] ?? '',
+      email: m['email'] ?? '',
+      telefono: m['telefono'],
+      fechaNacimiento: nacimiento,
+      preferencias: c['preferencias'],
+      estiloFavorito: c['estilo_favorito'],
+    );
+  }
+
+  String get iniciales {
+    final p = nombre.trim().split(' ');
+    return p.map((x) => x.isNotEmpty ? x[0] : '').take(2).join().toUpperCase();
+  }
+
+  int? get edad {
+    if (fechaNacimiento == null) return null;
+    final hoy = DateTime.now();
+    int e = hoy.year - fechaNacimiento!.year;
+    if (hoy.month < fechaNacimiento!.month ||
+        (hoy.month == fechaNacimiento!.month &&
+            hoy.day < fechaNacimiento!.day)) {
+      e--;
+    }
+    return e;
+  }
+}
 
 /// Lógica del Cliente adaptada al esquema real:
 /// - citas.cliente_id → clientes.id (NO usuarios.id)
@@ -48,29 +104,89 @@ class ClienteLogic {
     return data?['id']?.toString();
   }
 
+  // ── PERFIL CLIENTE ───────────────────────────────────────────────────────
+
+  Future<PerfilCliente?> cargarPerfilCliente() async {
+    final clienteId = await _obtenerClienteId();
+    if (clienteId == null) return null;
+
+    final data = await _supabase
+        .from('usuarios')
+        .select('''
+          nombre_completo, email, telefono,
+          clientes!clientes_usuario_id_fkey(
+            id, fecha_nacimiento, preferencias, estilo_favorito
+          )
+        ''')
+        .eq('id', _usuarioId)
+        .maybeSingle();
+
+    if (data == null) return null;
+    return PerfilCliente.fromMap(data);
+  }
+
+  Future<String?> actualizarPerfilCliente({
+    String? fechaNacimiento, // formato 'YYYY-MM-DD'
+    String? preferencias,
+    String? estiloFavorito,
+    String? telefono,
+  }) async {
+    try {
+      final clienteId = await _obtenerClienteId();
+      if (clienteId == null) return 'No se encontró tu perfil';
+
+      // Actualizar tabla clientes
+      final updateCliente = <String, dynamic>{};
+      if (fechaNacimiento != null)
+        updateCliente['fecha_nacimiento'] = fechaNacimiento;
+      if (preferencias != null) updateCliente['preferencias'] = preferencias;
+      if (estiloFavorito != null)
+        updateCliente['estilo_favorito'] = estiloFavorito;
+      if (updateCliente.isNotEmpty) {
+        await _supabase
+            .from('clientes')
+            .update(updateCliente)
+            .eq('id', clienteId);
+      }
+
+      // Actualizar tabla usuarios (teléfono)
+      if (telefono != null) {
+        await _supabase
+            .from('usuarios')
+            .update({'telefono': telefono})
+            .eq('id', _usuarioId);
+      }
+
+      return null; // éxito
+    } catch (e) {
+      return 'Error al actualizar: $e';
+    }
+  }
+
   // ── SERVICIOS ─────────────────────────────────────────────────────────────
 
   Future<List<Servicio>> cargarServicios() async {
     final data = await _supabase
         .from('servicios')
         .select()
+        .eq('activo', true)
         .order('nombre', ascending: true);
     return List<Map<String, dynamic>>.from(data).map(Servicio.fromMap).toList();
   }
 
   // ── BARBEROS ──────────────────────────────────────────────────────────────
 
-  /// Carga SOLO barberos activos: verifica rol en tiempo real para evitar
-  /// mostrar usuarios degradados a cliente en el selector.
+  /// Carga todos los que tienen registro en tabla barberos,
+  /// sin importar el rol (barbero o admin pueden atender).
+  /// Solo excluye usuarios con rol cliente puro (sin registro en barberos).
   Future<List<Barbero>> cargarBarberos() async {
-    final rolData = await _supabase
+    // Obtener rol cliente para excluirlos
+    final rolClienteData = await _supabase
         .from('roles')
         .select('id')
-        .eq('nombre', 'barbero')
+        .eq('nombre', 'cliente')
         .maybeSingle();
-
-    if (rolData == null) return [];
-    final rolBarberoId = rolData['id'].toString();
+    final rolClienteId = rolClienteData?['id']?.toString();
 
     final data = await _supabase
         .from('barberos')
@@ -82,7 +198,10 @@ class ClienteLogic {
     return List<Map<String, dynamic>>.from(data)
         .where((b) {
           final u = b['usuarios'] as Map<String, dynamic>? ?? {};
-          return u['rol_id']?.toString() == rolBarberoId;
+          // Excluir solo si tiene rol cliente explícito
+          final esCliente =
+              rolClienteId != null && u['rol_id']?.toString() == rolClienteId;
+          return !esCliente;
         })
         .map(Barbero.fromMap)
         .toList();
@@ -150,11 +269,14 @@ class ClienteLogic {
   // ── AGENDAR ───────────────────────────────────────────────────────────────
 
   /// Agenda una cita con todas las validaciones.
+  /// [serviciosAdicionales] son servicios extras (ej: barba, black mask).
+  /// Se guardan en el campo notas como referencia ya que citas solo tiene un servicio_id.
   /// Retorna null si fue exitoso, o un mensaje de error.
   Future<String?> agendarCita({
     required String servicioId,
     required String barberoId,
     required DateTime fechaHora,
+    List<Servicio> serviciosAdicionales = const [],
   }) async {
     // 1. No agendar en el pasado
     if (fechaHora.isBefore(DateTime.now())) {
@@ -178,12 +300,20 @@ class ClienteLogic {
     }
 
     // 5. Insertar — cliente_id es el id de la tabla clientes, no de usuarios
+    // Los servicios adicionales se guardan en notas para referencia del barbero
+    String? notasAdicionales;
+    if (serviciosAdicionales.isNotEmpty) {
+      final nombres = serviciosAdicionales.map((s) => s.nombre).join(', ');
+      notasAdicionales = 'Adicionales: $nombres';
+    }
+
     await _supabase.from('citas').insert({
       'cliente_id': clienteId,
       'barbero_id': barberoId,
       'servicio_id': servicioId,
       'fecha_hora': fechaHora.toUtc().toIso8601String(),
       'estado': 'pendiente',
+      if (notasAdicionales != null) 'notas': notasAdicionales,
     });
 
     return null; // éxito

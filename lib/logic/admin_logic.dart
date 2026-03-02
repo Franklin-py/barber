@@ -68,6 +68,7 @@ class AdminLogic {
       'nombre': nombre,
       'precio': precio,
       'duracion_minutos': duracionMinutos,
+      'activo': true,
     });
   }
 
@@ -85,6 +86,10 @@ class AdminLogic {
           'duracion_minutos': duracionMinutos,
         })
         .eq('id', id);
+  }
+
+  Future<void> toggleServicio(String id, bool activo) async {
+    await _supabase.from('servicios').update({'activo': activo}).eq('id', id);
   }
 
   Future<void> eliminarServicio(String id) async {

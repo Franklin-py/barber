@@ -310,6 +310,35 @@ class _ServiciosScreenState extends State<_ServiciosScreen> {
     }
   }
 
+  Future<void> _toggleServicio(
+    String id,
+    String nombre,
+    bool activoActual,
+  ) async {
+    final nuevoEstado = !activoActual;
+    final ok = await _mostrarConfirmacion(
+      context,
+      titulo: nuevoEstado ? 'Activar servicio' : 'Desactivar servicio',
+      mensaje: nuevoEstado
+          ? '¿Activar "$nombre"? Volverá a aparecer para los clientes.'
+          : '¿Desactivar "$nombre"? Quedará oculto para los clientes.',
+      accion: nuevoEstado ? 'ACTIVAR' : 'DESACTIVAR',
+      colorAccion: nuevoEstado ? Colors.greenAccent : Colors.orange,
+    );
+    if (ok != true) return;
+    try {
+      await _logic.toggleServicio(id, nuevoEstado);
+      _cargar();
+      if (mounted)
+        _mostrarSnack(
+          nuevoEstado ? 'Servicio activado ✅' : 'Servicio desactivado',
+          color: nuevoEstado ? Colors.green : Colors.orange,
+        );
+    } catch (e) {
+      if (mounted) _mostrarSnack('Error: $e', color: Colors.red);
+    }
+  }
+
   void _mostrarSnack(String msg, {Color? color}) {
     ScaffoldMessenger.of(
       context,
@@ -360,6 +389,11 @@ class _ServiciosScreenState extends State<_ServiciosScreen> {
                           onEliminar: () => _confirmarEliminar(
                             s['id'].toString(),
                             s['nombre'],
+                          ),
+                          onToggle: () => _toggleServicio(
+                            s['id'].toString(),
+                            s['nombre'],
+                            s['activo'] == true,
                           ),
                         );
                       },
@@ -696,91 +730,157 @@ class _TarjetaServicio extends StatelessWidget {
   final Map<String, dynamic> servicio;
   final VoidCallback onEditar;
   final VoidCallback onEliminar;
+  final VoidCallback onToggle;
 
   const _TarjetaServicio({
     required this.servicio,
     required this.onEditar,
     required this.onEliminar,
+    required this.onToggle,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.grey[900],
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey[800]!),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: Colors.orange.withOpacity(0.15),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: const Icon(Icons.content_cut, color: Colors.orange),
-        ),
-        title: Text(
-          servicio['nombre'] ?? '',
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
+    final activo = servicio['activo'] != false;
+    return Opacity(
+      opacity: activo ? 1.0 : 0.55,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          color: Colors.grey[900],
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: activo ? Colors.grey[800]! : Colors.orange.withOpacity(0.35),
           ),
         ),
-        subtitle: servicio['duracion_minutos'] != null
-            ? Text(
-                '${servicio['duracion_minutos']} min',
-                style: const TextStyle(color: Colors.white54, fontSize: 13),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              )
-            : null,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '\$${double.parse(servicio['precio'].toString()).toStringAsFixed(2)}',
-              style: const TextStyle(
-                color: Colors.orange,
-                fontWeight: FontWeight.w900,
-                fontSize: 16,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 8,
+          ),
+          leading: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: activo
+                  ? Colors.orange.withOpacity(0.15)
+                  : Colors.grey.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              Icons.content_cut,
+              color: activo ? Colors.orange : Colors.grey,
+            ),
+          ),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  servicio['nombre'] ?? '',
+                  style: TextStyle(
+                    color: activo ? Colors.white : Colors.white54,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
               ),
-            ),
-            PopupMenuButton<String>(
-              color: Colors.grey[850],
-              icon: const Icon(Icons.more_vert, color: Colors.white54),
-              onSelected: (v) => v == 'editar' ? onEditar() : onEliminar(),
-              itemBuilder: (_) => [
-                const PopupMenuItem(
-                  value: 'editar',
-                  child: Row(
-                    children: [
-                      Icon(Icons.edit, color: Colors.orange, size: 18),
-                      SizedBox(width: 8),
-                      Text('Editar', style: TextStyle(color: Colors.white)),
-                    ],
+              if (!activo)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: Colors.orange.withOpacity(0.4)),
+                  ),
+                  child: const Text(
+                    'INACTIVO',
+                    style: TextStyle(
+                      color: Colors.orange,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1,
+                    ),
                   ),
                 ),
-                const PopupMenuItem(
-                  value: 'eliminar',
-                  child: Row(
-                    children: [
-                      Icon(Icons.delete, color: Colors.redAccent, size: 18),
-                      SizedBox(width: 8),
-                      Text(
-                        'Eliminar',
-                        style: TextStyle(color: Colors.redAccent),
-                      ),
-                    ],
-                  ),
+            ],
+          ),
+          subtitle: servicio['duracion_minutos'] != null
+              ? Text(
+                  '${servicio['duracion_minutos']} min',
+                  style: const TextStyle(color: Colors.white54, fontSize: 13),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                )
+              : null,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '\$${double.parse(servicio['precio'].toString()).toStringAsFixed(2)}',
+                style: TextStyle(
+                  color: activo ? Colors.orange : Colors.white38,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 16,
                 ),
-              ],
-            ),
-          ],
+              ),
+              PopupMenuButton<String>(
+                color: Colors.grey[850],
+                icon: const Icon(Icons.more_vert, color: Colors.white54),
+                onSelected: (v) {
+                  if (v == 'editar') onEditar();
+                  if (v == 'toggle') onToggle();
+                  if (v == 'eliminar') onEliminar();
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'editar',
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit, color: Colors.orange, size: 18),
+                        SizedBox(width: 8),
+                        Text('Editar', style: TextStyle(color: Colors.white)),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'toggle',
+                    child: Row(
+                      children: [
+                        Icon(
+                          activo ? Icons.visibility_off : Icons.visibility,
+                          color: activo ? Colors.grey : Colors.greenAccent,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          activo ? 'Desactivar' : 'Activar',
+                          style: TextStyle(
+                            color: activo ? Colors.grey : Colors.greenAccent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'eliminar',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete, color: Colors.redAccent, size: 18),
+                        SizedBox(width: 8),
+                        Text(
+                          'Eliminar',
+                          style: TextStyle(color: Colors.redAccent),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
